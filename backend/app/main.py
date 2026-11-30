@@ -12,6 +12,11 @@ app = FastAPI(
     version="1.0.1"  # Incremented to force Railway redeploy
 )
 
+# Enforce shared API limits before route handlers. Configure Redis in production
+# for limits to be consistent across Railway replicas.
+from app.core.rate_limit import enforce_api_rate_limit
+app.middleware("http")(enforce_api_rate_limit)
+
 # ─── Request ID Middleware for debugging ─────────────────────────────────────
 @app.middleware("http")
 async def add_request_id(request: Request, call_next):

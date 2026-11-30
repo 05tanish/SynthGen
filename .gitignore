@@ -130,3 +130,6 @@ celerybeat.pid
 !/docs/EVALUATION_METHODOLOGY.md
 !/docs/BENCHMARK_RESULTS.md
 !/docs/EVALUATION_ARCHITECTURE.md
+
+# Local report files and generated report assets
+/reports/

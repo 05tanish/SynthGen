@@ -6,6 +6,18 @@ class Settings(BaseSettings):
     
     # DB
     DATABASE_URL: str = "sqlite:///./app.db"
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 5
+    DB_POOL_TIMEOUT_SECONDS: int = 30
+    DB_STATEMENT_TIMEOUT_MS: int = 30000
+
+    # API rate limits (Redis is shared across app replicas when configured).
+    RATE_LIMIT_WINDOW_SECONDS: int = 60
+    RATE_LIMIT_PER_IP: int = 120
+    RATE_LIMIT_PER_USER: int = 240
+    RATE_LIMIT_PER_GUEST_SESSION: int = 60
+    TRUST_PROXY_HEADERS: bool = False
+    CLOUDFLARE_ORIGIN_VERIFY_SECRET: Optional[str] = None
     
     # Redis
     UPSTASH_REDIS_URL: str = ""
