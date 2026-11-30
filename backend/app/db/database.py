@@ -1,4 +1,4 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 from app.core.config import settings
 from urllib.parse import urlparse, urlencode, parse_qs, urlunparse
@@ -21,12 +21,9 @@ if _db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
     pool_options = {}
 else:
-    # Apply statement_timeout on every PostgreSQL connection so a single slow
-    # query cannot hold a pooled connection indefinitely.
-    connect_args = {
-        "connect_timeout": 10,
-        "options": f"-c statement_timeout={settings.DB_STATEMENT_TIMEOUT_MS}",
-    }
+    # Neon transaction poolers reject statement_timeout as a connection startup
+    # option. Apply it locally when each transaction begins instead.
+    connect_args = {"connect_timeout": 10}
     pool_options = {
         "pool_size": settings.DB_POOL_SIZE,
         "max_overflow": settings.DB_MAX_OVERFLOW,
@@ -40,6 +37,14 @@ engine = create_engine(
     pool_recycle=300,
     **pool_options,
 )
+if not _db_url.startswith("sqlite"):
+    @event.listens_for(engine, "begin")
+    def _set_transaction_statement_timeout(connection):
+        timeout_ms = max(1, settings.DB_STATEMENT_TIMEOUT_MS)
+        connection.exec_driver_sql(
+            f"SET LOCAL statement_timeout = '{timeout_ms}ms'"
+        )
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
