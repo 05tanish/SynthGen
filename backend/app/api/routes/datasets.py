@@ -250,7 +250,8 @@ async def upload_dataset(
 
 class PromptGenerationRequest(BaseModel):
     prompt: str = Field(max_length=2000, description="User prompt (max 2,000 chars)")
-    row_count: int = Field(default=1000, ge=1, le=30000, description="Number of rows to generate (max 30,000)")
+    row_count: int = Field(default=1000, ge=1, le=30000, description="Number of synthetic output rows to generate (max 30,000)")
+    seed_row_count: Optional[int] = Field(default=None, ge=1, le=5000, description="Optional LLM seed size (defaults to server config PROMPT_SEED_DEFAULT_ROWS=1000)")
     format: str = "CSV"    # Output format (future use)
     evaluation_target: Optional[str] = Field(default=None, max_length=255)
     evaluation_task: Optional[str] = None
@@ -306,10 +307,17 @@ async def generate_from_prompt(
                 detail="AI service is temporarily unavailable. Please try again in a moment."
             )
         
-        logger.info("Generating seed CSV from prompt...")
+        logger.info("Generating structured seed dataset from prompt...")
         try:
-            seed_csv_str = await run_in_threadpool(agent.generate_seed_csv, request.prompt)
-            logger.info(f"Seed CSV generated successfully. Length: {len(seed_csv_str)} chars")
+            seed_csv_str, seed_meta = await run_in_threadpool(
+                agent.generate_seed_dataset,
+                request.prompt,
+                target_rows=request.seed_row_count,
+            )
+            logger.info(
+                f"Seed dataset generated: {seed_meta['actual_seed_rows']}/{seed_meta['requested_seed_rows']} rows "
+                f"(spec={seed_meta['spec_source']}, target={seed_meta['detected_target_column']})"
+            )
         except ValueError as ve:
             # ValueError from seed generator carries a safe user-facing message
             logger.error(f"Seed generation ValueError: {ve}")
@@ -392,7 +400,13 @@ async def generate_from_prompt(
                 enriched_prompt = enriched_prompt[:2000]
             
             logger.info("Creating dataset record in database...")
-            resolved_prompt_mode = request.evaluation_mode or "prompt_seed"
+            # Prompt-generated seeds ALWAYS use strict pre-splitting regardless of requested mode.
+            requested_eval_mode = request.evaluation_mode or "prompt_seed"
+            resolved_prompt_mode = "prompt_seed"
+            resolved_target = request.evaluation_target or seed_meta.get("detected_target_column")
+            resolved_task = request.evaluation_task or (
+                seed_meta.get("detected_task_type") if not request.evaluation_target else None
+            )
             provenance_meta = build_provenance_metadata(
                 frame=loaded_data.dataframe,
                 dataset_role="reference",
@@ -405,14 +419,20 @@ async def generate_from_prompt(
                     "dataset_purpose": "prompt_only_generation",
                     "authenticity_status": "llm_generated_reference",
                     "reference_source": "llm_generated_seed",
+                    "evaluation_protocol": "strict_pre_split",
+                    "requested_seed_rows": seed_meta["requested_seed_rows"],
+                    "actual_seed_rows": loaded_data.row_count,
+                    "requested_synthetic_rows": request.row_count,
+                    "seed_spec_source": seed_meta["spec_source"],
+                    "seed_generation_method": seed_meta["generation_method"],
                 },
             )
             intelligence_snapshot = await run_in_threadpool(
                 _build_intelligence_snapshot,
                 loaded_data.dataframe,
                 intended_task="synthetic_generation",
-                target_column=request.evaluation_target,
-                task_type=request.evaluation_task,
+                target_column=resolved_target,
+                task_type=resolved_task,
                 provenance=provenance_meta,
             )
             db_dataset = Dataset(
@@ -424,12 +444,17 @@ async def generate_from_prompt(
                 prompt=enriched_prompt,
                 schema_json={
                     "evaluation_config": {
-                        "target_column": request.evaluation_target,
-                        "task_type": request.evaluation_task,
+                        "target_column": resolved_target,
+                        "task_type": resolved_task,
+                        "target_source": "user_configured" if request.evaluation_target else ("llm_spec" if resolved_target else None),
                         "evaluation_mode": resolved_prompt_mode,
+                        "requested_evaluation_mode": requested_eval_mode,
+                        "evaluation_protocol": "strict_pre_split",
                         "acceptance_policy": request.acceptance_policy,
+                        "match_training_size": True,
                     },
                     "provenance": provenance_meta,
+                    "seed_metadata": seed_meta,
                     "dataset_intelligence": intelligence_snapshot,
                 },
                 profile_json=profile,

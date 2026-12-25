@@ -262,7 +262,220 @@ def test_acceptance_policy_does_not_pass_not_evaluated_ml_utility():
 
 
 def test_prompt_generation_request_accepts_prompt_seed_mode():
-    req = PromptGenerationRequest(prompt="Sales dataset", row_count=50, evaluation_mode="prompt_seed")
+    req = PromptGenerationRequest(prompt="Sales dataset", row_count=10000, seed_row_count=1000, evaluation_mode="prompt_seed")
     assert req.evaluation_mode == "prompt_seed"
+    assert req.row_count == 10000
+    assert req.seed_row_count == 1000
     with pytest.raises(ValueError):
         PromptGenerationRequest(prompt="Sales dataset", row_count=50, evaluation_mode="invalid_mode")
+
+
+# ── Structured 1,000-row Seed Generator (Mocked LLM, Zero External Calls) ────
+
+def test_structured_seed_generator_produces_1000_rows_with_relationships():
+    import io
+    import json
+    from types import SimpleNamespace
+    from app.agents.seed_generator_agent import SeedGeneratorAgent
+
+    fake_spec = {
+        "dataset_topic": "customer churn",
+        "target_column": "churned",
+        "task_type": "classification",
+        "columns": [
+            {"name": "age", "data_type": "integer", "min": 18, "max": 75, "mean": 42, "std": 12},
+            {"name": "spend", "data_type": "float", "min": 10, "max": 2000, "mean": 400, "std": 200},
+            {"name": "plan", "data_type": "categorical", "categories": ["free", "pro", "ent"], "weights": [0.5, 0.35, 0.15]},
+            {"name": "churned", "data_type": "categorical", "categories": ["0", "1"], "weights": [0.6, 0.4]},
+        ],
+        "relationships": [
+            {"target": "churned", "drivers": [{"column": "spend", "weight": 1.2}, {"column": "age", "weight": -0.5}], "noise_std": 0.4}
+        ],
+    }
+
+    class FakeLLM:
+        def invoke(self, _messages):
+            return SimpleNamespace(content=json.dumps(fake_spec))
+
+    agent = SeedGeneratorAgent(llm=FakeLLM())
+    csv_text, meta = agent.generate_seed_dataset("Customer churn dataset", random_seed=42)
+    df = pd.read_csv(io.StringIO(csv_text))
+    assert meta["requested_seed_rows"] == 1000
+    assert meta["actual_seed_rows"] == 1000
+    assert len(df) == 1000
+    assert meta["spec_source"] == "llm_structured_spec"
+    assert meta["detected_target_column"] == "churned"
+    assert meta["detected_task_type"] == "classification"
+    assert meta["applied_relationship_count"] == 1
+    assert set(df["churned"].astype(str).unique()) == {"0", "1"}
+
+
+def test_structured_seed_generator_fallback_when_llm_fails():
+    import io
+    from app.agents.seed_generator_agent import SeedGeneratorAgent
+
+    class BrokenLLM:
+        def invoke(self, _messages):
+            raise RuntimeError("rate limited")
+
+    agent = SeedGeneratorAgent(llm=BrokenLLM())
+    csv_text, meta = agent.generate_seed_dataset("Predict loan approval churn", target_rows=120, random_seed=9)
+    df = pd.read_csv(io.StringIO(csv_text))
+    assert len(df) == 120
+    assert meta["spec_source"] == "fallback_spec"
+    assert meta["actual_seed_rows"] == 120
+    assert meta["detected_task_type"] == "classification"
+
+
+# ── Evaluation-Mode Bypass Prevention ─────────────────────────────────────────
+
+@pytest.mark.parametrize("attempted_mode", ["standard_reference", "strict_validation"])
+def test_prompt_seed_provenance_cannot_bypass_presplit_or_erase_disclaimer(tmp_path, monkeypatch, attempted_mode):
+    seed_df = _cls_seed(n=60, seed=12)
+    seed_path = tmp_path / "seed_nobypass.csv"
+    seed_df.to_csv(seed_path, index=False)
+
+    fit_ids = []
+
+    class GuardGen(_RecordingStub):
+        def fit(self, df):
+            fit_ids.extend(df["row_id"].tolist())
+            super().fit(df)
+
+    monkeypatch.setattr(nodes, "GaussianCopulaGenerator", GuardGen)
+    wf = build_workflow()
+    state = wf.invoke({
+        "dataset_id": 202,
+        "reference_dataset_id": 202,
+        "synthetic_dataset_id": "job-202-synth",
+        "generation_job_id": 202,
+        "real_data_path": str(seed_path),
+        "evaluation_mode": attempted_mode,
+        "requested_evaluation_mode": attempted_mode,
+        "evaluation_config": {
+            "evaluation_mode": attempted_mode,
+            "target_column": "label",
+            "task_type": "classification",
+            "test_size": 0.25,
+            "random_seed": 12,
+        },
+        "provenance_metadata": {
+            "dataset_role": "reference",
+            "origin": "prompt_seed",
+            "provenance_declaration": "llm_generated_seed",
+            "requested_seed_rows": 60,
+            "actual_seed_rows": 60,
+            "requested_synthetic_rows": 500,
+        },
+        "iteration": 0,
+        "max_iterations": 1,
+    })
+
+    holdout_ids = set(pd.read_csv(state["holdout_data_path"])["row_id"].tolist())
+    assert state["evaluation_mode"] == "prompt_seed"
+    assert state["holdout_isolated"] is True
+    assert set(fit_ids).isdisjoint(holdout_ids)
+    report = state["evaluation_report"]
+    assert report["evidence_category"] == "B_PROMPT_SEED_STRICT"
+    assert report["evaluation_protocol"] == "strict_pre_split"
+    assert report["provenance"]["reference_source"] == "llm_generated_seed"
+    assert report["provenance"]["requested_seed_rows"] == 60
+    assert report["provenance"]["actual_seed_rows"] == 60
+    assert report["ml_utility_details"]["provenance_notice"] == PROMPT_SEED_DISCLAIMER
+
+    for k in ("prepared_train_data_path", "train_data_path", "holdout_data_path", "synthetic_data_path"):
+        if state.get(k) and os.path.exists(state[k]):
+            os.remove(state[k])
+
+
+# ── Task-Aware Eligibility Reason Codes & Target Leakage Heuristics ──────────
+
+def test_task_aware_eligibility_reason_codes():
+    df_small_cls = pd.DataFrame({
+        "x": np.arange(30),
+        "y": [0] * 28 + [1] * 2,  # min class count = 2 < 3
+    })
+    res = evaluate_ml_utility(
+        df_small_cls, df_small_cls,
+        target_column="y", task_type="classification",
+        prompt_seed_mode=True, min_samples_per_class=3,
+    )
+    assert res["status"] == "NOT_EVALUATED"
+    assert res["reason_code"] == "too_few_samples_per_class"
+
+    df_ok = _cls_seed(30)
+    res_ho = evaluate_ml_utility(
+        df_ok.iloc[:27], df_ok.iloc[:27],
+        target_column="label", task_type="classification",
+        real_train_data=df_ok.iloc[:27], real_test_data=df_ok.iloc[27:],
+        holdout_isolated=True, prompt_seed_mode=True, min_holdout_rows=5,
+    )
+    assert res_ho["status"] == "NOT_EVALUATED"
+    assert res_ho["reason_code"] == "insufficient_holdout_rows"
+
+
+def test_target_leakage_heuristics_detect_duplicate_derived_and_correlated():
+    from app.tools.ml_utility_evaluator import detect_target_leakage_heuristics
+
+    rng = np.random.default_rng(3)
+    y = rng.normal(50, 10, 40)
+    df = pd.DataFrame({
+        "target": y,
+        "target_copy": y,
+        "target_proxy": y + rng.normal(0, 0.01, 40),
+        "noise": rng.normal(0, 1, 40),
+    })
+    findings = detect_target_leakage_heuristics(df, "target", "regression")
+    checks = {f["check"] for f in findings}
+    assert "duplicate_of_target_heuristic" in checks
+    assert "derived_name_heuristic" in checks
+    assert "high_correlation_heuristic" in checks
+
+
+# ── Training-Size Fairness Matching ──────────────────────────────────────────
+
+def test_match_training_size_equalizes_tstr_to_trtr_and_reports_original():
+    df = _cls_seed(60, seed=5)
+    train_df = df.iloc[:45].reset_index(drop=True)
+    holdout_df = df.iloc[45:].reset_index(drop=True)
+    big_synth = train_df.sample(n=400, replace=True, random_state=5).reset_index(drop=True)
+
+    res = evaluate_ml_utility(
+        train_df, big_synth,
+        target_column="label", task_type="classification",
+        real_train_data=train_df, real_test_data=holdout_df,
+        holdout_isolated=True, match_training_size=True,
+        prompt_seed_mode=True, random_seed=5,
+    )
+    assert res["status"] == "COMPLETED"
+    assert res["dataset_sizes"]["training_size_matched"] is True
+    assert res["dataset_sizes"]["original_synthetic_training_rows"] == 400
+    assert res["dataset_sizes"]["synthetic_training_rows"] == 45
+
+
+# ── Four-Category Evidence Classification & Policy ───────────────────────────
+
+def test_four_evidence_categories_and_policy_profiles():
+    from app.tools.acceptance_policy import classify_evidence_category
+
+    assert classify_evidence_category(evaluation_mode="strict_validation", holdout_isolated=True, origin="user_upload") == "A_UPLOADED_STRICT"
+    assert classify_evidence_category(evaluation_mode="prompt_seed", holdout_isolated=True, origin="prompt_seed") == "B_PROMPT_SEED_STRICT"
+    assert classify_evidence_category(evaluation_mode="standard_reference", holdout_isolated=False, origin="user_upload") == "C_STANDARD_REFERENCE"
+    assert classify_evidence_category(evaluation_mode="strict_validation", holdout_isolated=True, origin="public_benchmark_registry") == "D_INDEPENDENT_BENCHMARK"
+
+    # prompt_seed_consistency accepts B_PROMPT_SEED_STRICT explicitly as seed-only evidence
+    dec = evaluate_acceptance_policy(
+        evaluation_status="COMPLETED",
+        evaluation_mode="prompt_seed",
+        schema_details={"status": "COMPLETED", "valid": True, "missing_columns": [], "columns": []},
+        statistical_details={"status": "COMPLETED"},
+        privacy_details={"status": "COMPLETED", "metrics": {"exact_match": {"synthetic_row_match_rate": 0.0}}},
+        ml_utility_details={"status": "COMPLETED", "task": "classification", "metrics": {"TRTR": {"f1_weighted": 0.85}, "TSTR": {"f1_weighted": 0.78}}},
+        robustness_details={"status": "COMPLETED", "metrics": {"overall_violation_rate": 0.0}},
+        policy="prompt_seed_consistency",
+        holdout_isolated=True,
+        origin="prompt_seed",
+    )
+    assert dec.evidence_category == "B_PROMPT_SEED_STRICT"
+    assert dec.status == AcceptanceStatus.ACCEPTED
+    assert dec.accepted is True

@@ -13,9 +13,34 @@ from app.schemas.evaluation import (
     AcceptanceStatus,
     EvaluationMode,
     EvaluationStatus,
+    EvidenceCategory,
     PolicyCheckResult,
     ReleaseStatus,
 )
+
+
+def classify_evidence_category(
+    *,
+    evaluation_mode: str,
+    holdout_isolated: bool,
+    origin: Optional[str] = None,
+    reference_source: Optional[str] = None,
+) -> str:
+    """Classify evaluation evidence into one of four explicit, non-interchangeable categories.
+
+    A_UPLOADED_STRICT:        User-uploaded reference + isolated pre-training holdout.
+    B_PROMPT_SEED_STRICT:     LLM-generated prompt seed + isolated pre-training holdout.
+    C_STANDARD_REFERENCE:     No independently isolated pre-training holdout.
+    D_INDEPENDENT_BENCHMARK:  Public/independent benchmark + isolated pre-training holdout.
+    """
+    src = (reference_source or origin or "").lower()
+    if src == "public_benchmark_registry" and holdout_isolated:
+        return EvidenceCategory.D_INDEPENDENT_BENCHMARK.value
+    if (evaluation_mode == EvaluationMode.PROMPT_SEED.value or src in {"prompt_seed", "llm_generated_seed"}) and holdout_isolated:
+        return EvidenceCategory.B_PROMPT_SEED_STRICT.value
+    if evaluation_mode == EvaluationMode.STRICT_VALIDATION.value and holdout_isolated:
+        return EvidenceCategory.A_UPLOADED_STRICT.value
+    return EvidenceCategory.C_STANDARD_REFERENCE.value
 
 
 POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
@@ -46,8 +71,26 @@ POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
         "require_no_incompatible_types": True,
         "require_ml_utility": True,
         "require_strict_validation_for_ml": True,
+        "allowed_evidence_categories": [
+            EvidenceCategory.A_UPLOADED_STRICT.value,
+            EvidenceCategory.D_INDEPENDENT_BENCHMARK.value,
+        ],
         "max_trtr_tstr_f1_drop": 0.15,
         "max_trtr_tstr_r2_drop": 0.20,
+    },
+    "prompt_seed_consistency": {
+        "require_schema_valid": True,
+        "require_no_missing_columns": True,
+        "require_no_incompatible_types": True,
+        "require_ml_utility": True,
+        "require_strict_validation_for_ml": False,
+        "allowed_evidence_categories": [
+            EvidenceCategory.B_PROMPT_SEED_STRICT.value,
+            EvidenceCategory.A_UPLOADED_STRICT.value,
+            EvidenceCategory.D_INDEPENDENT_BENCHMARK.value,
+        ],
+        "max_trtr_tstr_f1_drop": 0.20,
+        "max_trtr_tstr_r2_drop": 0.25,
     },
 }
 
@@ -81,6 +124,8 @@ def evaluate_acceptance_policy(
     requested_evaluation_mode: Optional[str] = None,
     strict_split_failed: bool = False,
     strict_split_error: Optional[str] = None,
+    origin: Optional[str] = None,
+    reference_source: Optional[str] = None,
 ) -> AcceptanceDecision:
     """Evaluate a structured report against an explicit AcceptancePolicy.
 
@@ -89,6 +134,12 @@ def evaluate_acceptance_policy(
     If strict_validation was requested and failed to isolate holdout data,
     policies requiring strict validation fail closed and never accept.
     """
+    evidence_category = classify_evidence_category(
+        evaluation_mode=evaluation_mode,
+        holdout_isolated=holdout_isolated,
+        origin=origin,
+        reference_source=reference_source,
+    )
     resolved = resolve_acceptance_policy(policy)
     if resolved.profile == "none":
         return AcceptanceDecision(
@@ -96,6 +147,7 @@ def evaluate_acceptance_policy(
             accepted=None,
             policy_profile="none",
             policy_configured=False,
+            evidence_category=evidence_category,
             checks=[],
             reasons=["No acceptance policy profile was configured for this run."],
             summary="Acceptance undetermined: no use-case policy configured.",
@@ -115,6 +167,7 @@ def evaluate_acceptance_policy(
             accepted=False if resolved.require_strict_validation else None,
             policy_profile=resolved.profile,
             policy_configured=True,
+            evidence_category=evidence_category,
             checks=[
                 PolicyCheckResult(
                     criterion="strict_validation_holdout",
@@ -136,12 +189,32 @@ def evaluate_acceptance_policy(
             accepted=None,
             policy_profile=resolved.profile,
             policy_configured=True,
+            evidence_category=evidence_category,
             checks=[],
             reasons=[f"Evaluation status is {evaluation_status}; acceptance cannot be decided."],
             summary=f"Acceptance undetermined because evaluation status is {evaluation_status}.",
         )
 
     checks: List[PolicyCheckResult] = []
+
+    # 0a. Explicit evidence-category compatibility check
+    if resolved.allowed_evidence_categories:
+        ev_ok = evidence_category in resolved.allowed_evidence_categories
+        checks.append(PolicyCheckResult(
+            criterion="evidence_category_allowed",
+            component="provenance_guard",
+            status="PASS" if ev_ok else "UNDETERMINED",
+            actual_value=evidence_category,
+            threshold=resolved.allowed_evidence_categories,
+            direction="must be in allowed categories",
+            reason=(
+                f"Evidence category '{evidence_category}' is accepted by policy '{resolved.profile}'."
+                if ev_ok else (
+                    f"Evidence category '{evidence_category}' is not sufficient for policy '{resolved.profile}' "
+                    f"(requires one of {resolved.allowed_evidence_categories})."
+                )
+            ),
+        ))
 
     # 0. Strict validation requirement across the whole policy
     if resolved.require_strict_validation:
@@ -460,6 +533,7 @@ def evaluate_acceptance_policy(
         accepted=accepted,
         policy_profile=resolved.profile,
         policy_configured=True,
+        evidence_category=evidence_category,
         checks=checks,
         reasons=reasons,
         summary=summary,

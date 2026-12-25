@@ -241,10 +241,23 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     ).strip().lower()
     if requested_mode not in {m.value for m in EvaluationMode}:
         requested_mode = default_mode
-    state["requested_evaluation_mode"] = requested_mode
-    state["evaluation_mode"] = requested_mode
 
-    requires_presplit = requested_mode in {
+    # NON-BYPASS RULE: Prompt-generated seeds MUST ALWAYS use strict pre-splitting
+    # and MUST retain prompt_seed provenance regardless of caller-supplied mode.
+    if prior_origin == "prompt_seed":
+        if requested_mode != EvaluationMode.PROMPT_SEED.value:
+            logger.warning(
+                f"Caller requested evaluation_mode='{requested_mode}' for prompt_seed dataset; "
+                "enforcing strict pre-split prompt_seed protocol without erasing provenance."
+            )
+        effective_mode = EvaluationMode.PROMPT_SEED.value
+    else:
+        effective_mode = requested_mode
+
+    state["requested_evaluation_mode"] = requested_mode
+    state["evaluation_mode"] = effective_mode
+
+    requires_presplit = effective_mode in {
         EvaluationMode.STRICT_VALIDATION.value,
         EvaluationMode.PROMPT_SEED.value,
     }
@@ -304,16 +317,16 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     except Exception as exc:
         error_msg = str(exc)
         logger.error(
-            f"{requested_mode} split FAILED CLOSED: {error_msg}. "
+            f"{effective_mode} split FAILED CLOSED: {error_msg}. "
             "Refusing to fall back to standard_reference mode."
         )
-        state["evaluation_mode"] = requested_mode
+        state["evaluation_mode"] = effective_mode
         state["requested_evaluation_mode"] = requested_mode
         state["holdout_isolated"] = False
         state["strict_split_failed"] = True
         state["strict_split_error"] = error_msg
         state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
-        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
+        state["status_message"] = f"{effective_mode} split failed closed: {error_msg}"
         return state
 
     if len(split_result) == 4:
@@ -844,7 +857,9 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     real_df = pd.read_csv(real_data_path)
     synth_df = pd.read_csv(synth_data_path)
 
-    # Check if strict_validation or prompt_seed was requested and preserve it (NEVER silently downgrade!)
+    # Check if strict_validation or prompt_seed was requested / required by provenance.
+    # NON-BYPASS RULE: origin == "prompt_seed" ALWAYS enforces prompt_seed pre-split
+    # and preserves prompt provenance even if caller supplied standard_reference or strict_validation.
     prior_origin = prior_provenance.get("origin")
     default_eval_mode = (
         EvaluationMode.PROMPT_SEED.value
@@ -857,10 +872,17 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         or (state.get("evaluation_config") or {}).get("evaluation_mode")
         or default_eval_mode
     ).strip().lower()
-    is_prompt_seed = (requested_mode == EvaluationMode.PROMPT_SEED.value) or (
-        prior_origin == "prompt_seed" and requested_mode != EvaluationMode.STRICT_VALIDATION.value
+    is_prompt_seed = (prior_origin == "prompt_seed") or (requested_mode == EvaluationMode.PROMPT_SEED.value)
+    effective_mode = (
+        EvaluationMode.PROMPT_SEED.value
+        if is_prompt_seed
+        else (
+            EvaluationMode.STRICT_VALIDATION.value
+            if requested_mode == EvaluationMode.STRICT_VALIDATION.value
+            else EvaluationMode.STANDARD_REFERENCE.value
+        )
     )
-    requires_presplit = requested_mode in {
+    requires_presplit = effective_mode in {
         EvaluationMode.STRICT_VALIDATION.value,
         EvaluationMode.PROMPT_SEED.value,
     }
@@ -879,15 +901,11 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     if requires_presplit and not has_presplit:
         strict_split_failed = True
         strict_split_error = strict_split_error or (
-            f"{requested_mode} was requested, but isolated train/holdout partitions are not available."
+            f"{effective_mode} was required, but isolated train/holdout partitions are not available."
         )
         state["strict_split_failed"] = True
         state["strict_split_error"] = strict_split_error
-        evaluation_mode = requested_mode
-    elif has_presplit:
-        evaluation_mode = requested_mode
-    else:
-        evaluation_mode = requested_mode if is_prompt_seed else EvaluationMode.STANDARD_REFERENCE.value
+    evaluation_mode = effective_mode
 
     state["requested_evaluation_mode"] = requested_mode
     state["evaluation_mode"] = evaluation_mode
@@ -988,23 +1006,41 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         })
         component_timings["ml_utility"] = 0.0
     else:
+        from app.core.config import settings as app_settings
+
+        task_cfg = evaluation_config.get("task_type")
+        min_rows = None
+        min_per_class = None
+        min_holdout = None
+        if is_prompt_seed:
+            min_rows = (
+                int(evaluation_config.get("min_usable_rows", app_settings.ML_UTILITY_MIN_USABLE_ROWS_REGRESSION))
+                if task_cfg == "regression"
+                else int(evaluation_config.get("min_usable_rows", app_settings.ML_UTILITY_MIN_USABLE_ROWS_CLASSIFICATION))
+            )
+            min_per_class = int(evaluation_config.get("min_samples_per_class", app_settings.ML_UTILITY_MIN_SAMPLES_PER_CLASS))
+            min_holdout = int(evaluation_config.get("min_holdout_rows", app_settings.ML_UTILITY_MIN_HOLDOUT_ROWS))
+
         ml_result = evaluate_component(
             "ml_utility",
             lambda: evaluate_ml_utility(
                 comparison_ref_df,
                 synth_df,
                 target_column=evaluation_config.get("target_column"),
-                task_type=evaluation_config.get("task_type"),
+                task_type=task_cfg,
                 random_seed=int(evaluation_config.get("random_seed", 42)),
                 random_seeds=evaluation_config.get("ml_seeds"),
                 test_size=float(evaluation_config.get("test_size", 0.2)),
                 real_train_data=train_df,
                 real_test_data=holdout_df,
                 holdout_isolated=has_presplit,
-                match_training_size=bool(evaluation_config.get("match_training_size", False)),
+                match_training_size=bool(evaluation_config.get("match_training_size", is_prompt_seed)),
                 enabled=evaluation_config.get("ml_utility_enabled", True),
                 prompt_seed_mode=is_prompt_seed,
                 reference_source="llm_generated_seed" if is_prompt_seed else None,
+                min_usable_rows=min_rows,
+                min_samples_per_class=min_per_class,
+                min_holdout_rows=min_holdout,
             ),
         )
     robustness_result = evaluate_component(
@@ -1054,6 +1090,8 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
 
     # Evaluate explicit, configurable acceptance policy (never an opaque score!).
     policy_config = evaluation_config.get("acceptance_policy")
+    prior_prov_origin = (state.get("provenance_metadata") or {}).get("origin")
+    prior_ref_src = (state.get("provenance_metadata") or {}).get("reference_source")
     acceptance_decision = evaluate_acceptance_policy(
         evaluation_status=evaluation_status,
         evaluation_mode=evaluation_mode,
@@ -1067,6 +1105,8 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         requested_evaluation_mode=requested_mode,
         strict_split_failed=strict_split_failed,
         strict_split_error=strict_split_error,
+        origin=prior_prov_origin,
+        reference_source="llm_generated_seed" if is_prompt_seed else prior_ref_src,
     )
     acceptance_status = acceptance_decision.status.value
     quality_accepted = acceptance_decision.accepted
@@ -1090,14 +1130,21 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
             "evaluation_permission_granted", "authenticity_status",
             "benchmark_id", "benchmark_source", "benchmark_url",
             "license", "citation", "benchmark_version", "download_timestamp",
+            "reference_source", "generator_training_source",
+            "requested_seed_rows", "actual_seed_rows", "requested_synthetic_rows",
+            "seed_spec_source", "seed_generation_method",
         )
         if prior_provenance.get(k) is not None
     }
-    if is_prompt_seed and "reference_source" not in preserved_extra:
+    preserved_extra["evaluation_protocol"] = "strict_pre_split" if has_presplit else "standard_reference"
+    preserved_extra["evidence_category"] = acceptance_decision.evidence_category
+    if is_prompt_seed:
         preserved_extra["reference_source"] = "llm_generated_seed"
         preserved_extra["generator_training_source"] = (
             "seed_training_split" if has_presplit else "full_seed"
         )
+        preserved_extra.setdefault("actual_seed_rows", int(len(real_df)))
+        preserved_extra.setdefault("requested_synthetic_rows", int(len(synth_df)))
     provenance = build_provenance_metadata(
         frame=real_df,
         dataset_role=prior_provenance.get("dataset_role", "reference"),
@@ -1265,6 +1312,8 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     report = EvaluationReport(
         evaluation_run_id=evaluation_run_id,
         evaluation_mode=evaluation_mode,
+        evaluation_protocol="strict_pre_split" if has_presplit else "standard_reference",
+        evidence_category=acceptance_decision.evidence_category,
         requested_evaluation_mode=requested_mode,
         strict_split_failed=strict_split_failed,
         strict_split_error=strict_split_error,
