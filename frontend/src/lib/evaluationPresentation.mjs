@@ -23,8 +23,62 @@ export function qualityDecisionText(evaluationStatus, accepted, acceptanceStatus
 
 export function evaluationModeLabel(mode) {
   if (mode === 'strict_validation') return 'Strict validation (split before training)';
+  if (mode === 'prompt_seed') return 'Prompt seed (LLM-generated reference, pre-split)';
   if (mode === 'standard_reference') return 'Standard reference comparison';
   return 'Unknown mode';
+}
+
+export function releaseStatusMeta(releaseStatus, policyConfigured = null) {
+  switch (String(releaseStatus || '').toUpperCase()) {
+    case 'APPROVED_FOR_RELEASE':
+      return {
+        label: 'Approved for release',
+        color: 'var(--success-color)',
+        bg: 'rgba(16, 185, 129, 0.1)',
+        canAutoDownload: true,
+        isBlocked: false,
+      };
+    case 'BLOCKED_REJECTED':
+      return {
+        label: 'Blocked (rejected by policy)',
+        color: 'var(--error-color)',
+        bg: 'rgba(239, 68, 68, 0.1)',
+        canAutoDownload: false,
+        isBlocked: true,
+      };
+    case 'BLOCKED_UNDETERMINED':
+      return {
+        label: 'Blocked (undetermined / incomplete)',
+        color: 'var(--warning-color)',
+        bg: 'rgba(245, 158, 11, 0.1)',
+        canAutoDownload: false,
+        isBlocked: true,
+      };
+    case 'UNAPPROVED_NO_POLICY':
+      return {
+        label: 'Unapproved (no policy configured)',
+        color: 'var(--warning-color)',
+        bg: 'rgba(245, 158, 11, 0.1)',
+        canAutoDownload: policyConfigured !== true,
+        isBlocked: false,
+      };
+    case 'NOT_EVALUATED':
+      return {
+        label: 'Not evaluated',
+        color: 'var(--warning-color)',
+        bg: 'rgba(245, 158, 11, 0.1)',
+        canAutoDownload: policyConfigured !== true,
+        isBlocked: policyConfigured === true,
+      };
+    default:
+      return {
+        label: 'Not ready',
+        color: 'var(--text-muted)',
+        bg: 'var(--bg-secondary)',
+        canAutoDownload: false,
+        isBlocked: false,
+      };
+  }
 }
 
 export function shortHash(value, length = 12) {
@@ -37,14 +91,19 @@ export function componentStatusColor(status) {
     case 'COMPLETED':
     case 'PASS':
     case 'ACCEPTED':
+    case 'APPROVED_FOR_RELEASE':
       return 'var(--success-color)';
     case 'FAILED':
     case 'FAIL':
     case 'REJECTED':
+    case 'BLOCKED_REJECTED':
       return 'var(--error-color)';
     case 'INCOMPLETE':
     case 'UNDETERMINED':
+    case 'NOT_EVALUATED':
     case 'WARNING':
+    case 'BLOCKED_UNDETERMINED':
+    case 'UNAPPROVED_NO_POLICY':
       return 'var(--warning-color)';
     default:
       return 'var(--text-muted)';

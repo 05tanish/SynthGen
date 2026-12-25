@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, BackgroundTasks
+from fastapi import APIRouter, Depends, BackgroundTasks, Header, HTTPException
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.cache.redis import get_redis_client
@@ -74,6 +74,102 @@ def simple_health_check():
     Useful for basic uptime monitoring without dependencies.
     """
     return {"status": "ok"}
+
+
+@router.get("/health/database")
+def database_redundancy_health(
+    x_admin_token: str = Header(default=None, alias="X-Admin-Token"),
+    include_consistency: bool = False,
+):
+    """Protected database redundancy & replication health endpoint.
+
+    Never exposes connection URLs, host credentials, or secrets.
+    Requires `X-Admin-Token` matching `ADMIN_HEALTH_TOKEN` when configured.
+    """
+    from sqlalchemy import text
+    from app.db.database import db_router
+    from app.db.migrations import get_applied_migrations
+    from app.db.replication import verify_consistency
+
+    if settings.ADMIN_HEALTH_TOKEN:
+        if not x_admin_token or x_admin_token != settings.ADMIN_HEALTH_TOKEN:
+            raise HTTPException(status_code=403, detail="Admin health token required.")
+
+    ha_state = db_router.get_ha_state()
+    primary_health = db_router.check_health("primary")
+    secondary_health = db_router.check_health("secondary")
+
+    def _read_repl_stats(role: str):
+        if role == "secondary" and not db_router.has_secondary:
+            return None
+        eng = db_router.get_engine(role)
+        try:
+            with eng.connect() as conn:
+                pending = conn.execute(
+                    text("SELECT COUNT(*) FROM replication_outbox WHERE source_db=:s AND status='PENDING'"),
+                    {"s": role},
+                ).scalar()
+                failed = conn.execute(
+                    text("SELECT COUNT(*) FROM replication_outbox WHERE source_db=:s AND status='FAILED'"),
+                    {"s": role},
+                ).scalar()
+                conflicts = conn.execute(
+                    text("SELECT COUNT(*) FROM replication_outbox WHERE source_db=:s AND status='CONFLICT'"),
+                    {"s": role},
+                ).scalar()
+                cp_rows = conn.execute(
+                    text(
+                        "SELECT peer_name, last_applied_outbox_id, last_applied_at, last_lag_ms, last_error "
+                        "FROM replication_checkpoints"
+                    )
+                ).mappings().all()
+            return {
+                "migrations": sorted(get_applied_migrations(eng).keys()),
+                "pending_events": int(pending or 0),
+                "failed_events": int(failed or 0),
+                "conflict_events": int(conflicts or 0),
+                "checkpoints": [
+                    {
+                        "peer_name": r["peer_name"],
+                        "last_applied_outbox_id": r["last_applied_outbox_id"],
+                        "last_applied_at": str(r["last_applied_at"]) if r["last_applied_at"] else None,
+                        "last_lag_ms": r["last_lag_ms"],
+                        "last_error": r["last_error"],
+                    }
+                    for r in cp_rows
+                ],
+            }
+        except Exception as exc:
+            return {"error": type(exc).__name__}
+
+    payload = {
+        "active_db": db_router.get_active_db(),
+        "epoch": db_router.get_epoch(),
+        "redundancy_configured": db_router.has_secondary,
+        "failover_enabled": db_router.failover_enabled,
+        "failure_threshold": db_router.failure_threshold,
+        "consecutive_primary_failures": ha_state.get("consecutive_primary_failures", 0),
+        "last_failover": ha_state.get("last_failover"),
+        "last_failover_reason": ha_state.get("last_failover_reason"),
+        "last_failback": ha_state.get("last_failback"),
+        "last_failback_reason": ha_state.get("last_failback_reason"),
+        "primary": primary_health,
+        "secondary": secondary_health,
+        "primary_replication": _read_repl_stats("primary") if primary_health["status"] == "healthy" else None,
+        "secondary_replication": _read_repl_stats("secondary") if secondary_health["status"] == "healthy" else None,
+        "schema_drift": (
+            db_router.schema_drift_report()
+            if (primary_health["status"] == "healthy" and secondary_health["status"] == "healthy")
+            else None
+        ),
+        "consistency": (
+            verify_consistency(db_router.primary_engine, db_router.secondary_engine)
+            if (include_consistency and primary_health["status"] == "healthy" and secondary_health["status"] == "healthy")
+            else None
+        ),
+        "backup_note": "A standby database does not replace independent backups; schedule logical snapshots via scripts/db_redundancy.py backup.",
+    }
+    return payload
 
 
 @router.get("/health/llm")

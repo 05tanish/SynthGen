@@ -4,12 +4,21 @@ from typing import Optional
 class Settings(BaseSettings):
     PROJECT_NAME: str = "Agentic AI Synthetic Data Generator"
     
-    # DB
+    # DB (Primary + Optional Secondary Standby for Failover & Recovery)
     DATABASE_URL: str = "sqlite:///./app.db"
+    PRIMARY_DATABASE_URL: Optional[str] = None
+    SECONDARY_DATABASE_URL: Optional[str] = None
     DB_POOL_SIZE: int = 5
     DB_MAX_OVERFLOW: int = 5
     DB_POOL_TIMEOUT_SECONDS: int = 30
     DB_STATEMENT_TIMEOUT_MS: int = 30000
+    DB_FAILOVER_ENABLED: bool = True
+    DB_FAILOVER_FAILURE_THRESHOLD: int = 3
+    DB_FAILOVER_COOLDOWN_SECONDS: int = 30
+    DB_REPLICATION_BATCH_SIZE: int = 200
+    DB_REPLICATION_MAX_RETRIES: int = 5
+    DB_CONFLICT_POLICY: str = "secondary_wins_during_failback"  # secondary_wins_during_failback | latest_timestamp_wins | manual_review
+    ADMIN_HEALTH_TOKEN: Optional[str] = None
 
     # API rate limits (Redis is shared across app replicas when configured).
     RATE_LIMIT_WINDOW_SECONDS: int = 60

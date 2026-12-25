@@ -89,25 +89,32 @@ async def handle_preflight(request: Request, full_path: str):
         },
     )
 
-from app.db.database import Base, engine
+from app.db.database import Base, db_router, engine
 from app.models.dataset import Dataset
 from app.models.job import Job
 from app.models.user import User
 from app.models.api_key import ApiKey
 from app.models.template import Template
+from app.models.replication import (
+    SchemaMigration,
+    ReplicationOutbox,
+    ReplicationCheckpoint,
+    ReplicationConflict,
+)
 
 @app.on_event("startup")
 def startup_db():
     try:
-        from sqlalchemy import text
-        Base.metadata.create_all(bind=engine)
-        # Ensure hashed_password is nullable for Google OAuth in PostgreSQL
-        try:
-            with engine.connect() as conn:
-                conn.execute(text("ALTER TABLE users ALTER COLUMN hashed_password DROP NOT NULL;"))
-                conn.commit()
-        except Exception:
-            pass
+        from app.db.migrations import apply_migrations
+        apply_migrations(db_router.primary_engine, db_role="primary")
+        if db_router.has_secondary:
+            try:
+                apply_migrations(db_router.secondary_engine, db_role="secondary")
+            except Exception as sec_exc:
+                import logging
+                logging.getLogger("uvicorn.error").warning(
+                    f"Secondary database migration warning (primary unaffected): {sec_exc}"
+                )
     except Exception as e:
         import logging
         logging.getLogger("uvicorn.error").warning(f"Database table initialization warning: {e}")

@@ -6,6 +6,7 @@ import { API_BASE } from '../lib/api';
 import { Card, CardContent } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import EvaluationReportView from '../components/evaluation/EvaluationReportView';
+import { releaseStatusMeta } from '../lib/evaluationPresentation.mjs';
 
 interface Job {
   id: number;
@@ -18,6 +19,11 @@ interface Job {
   generation_status?: string;
   artifact_available?: boolean;
   evaluation_status?: string;
+  acceptance_status?: string;
+  policy_configured?: boolean | null;
+  release_status?: string;
+  eligible_for_release?: boolean;
+  release_reason?: string;
   quality_accepted?: boolean | null;
   created_at: string;
 }
@@ -57,23 +63,25 @@ export default function JobTracker() {
     };
   }, [jobId]);
 
-  const handleDownload = async () => {
+  const handleDownload = async (inspectionOnly = false) => {
     try {
       const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE}/api/jobs/${jobId}/download`, {
+      const query = inspectionOnly ? '?allow_unapproved=true' : '';
+      const res = await axios.get(`${API_BASE}/api/jobs/${jobId}/download${query}`, {
         responseType: 'blob',
         headers: { Authorization: `Bearer ${token}` }
       });
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `dataset_${job?.dataset_id}_synthetic.csv`);
+      const suffix = inspectionOnly ? '_unapproved_inspection' : '_synthetic';
+      link.setAttribute('download', `dataset_${job?.dataset_id}${suffix}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
     } catch (err: any) {
       console.error("Failed to download", err);
-      const errorMsg = err.response?.data?.detail || "Unable to download file. Please try again.";
+      const errorMsg = err.response?.data?.detail?.message || err.response?.data?.detail || "Unable to download file. Please try again.";
       alert(errorMsg);
     }
   };
@@ -130,6 +138,9 @@ export default function JobTracker() {
   const isFailed = st === 'failed';
   const isCancelled = st === 'cancelled';
   const isRunning = st === 'running' || st === 'pending';
+  const releaseMeta = releaseStatusMeta(job.release_status, job.policy_configured);
+  const isApproved = Boolean(job.eligible_for_release);
+  const isPolicyBlocked = isComplete && Boolean(job.policy_configured) && !isApproved;
 
   // Use progress_percent if available, otherwise calculate from steps
   let progressPercent = job.progress_percent || 0;
@@ -162,7 +173,9 @@ export default function JobTracker() {
                 Job ID: {job.id} • Dataset ID: {job.dataset_id}
               </div>
               <h2 style={{ margin: 0, fontSize: '1.25rem' }}>
-                {isComplete ? 'Generation Complete' : isFailed ? 'Generation Failed' : isCancelled ? 'Generation Cancelled' : 'Generating your dataset...'}
+                {isComplete
+                  ? (isApproved ? 'Generated & Approved for Release' : `Generated — ${releaseMeta.label}`)
+                  : isFailed ? 'Generation Failed' : isCancelled ? 'Generation Cancelled' : 'Generating your dataset...'}
               </h2>
             </div>
             
@@ -172,9 +185,14 @@ export default function JobTracker() {
                   <X size={16} className="mr-2" /> {cancelling ? 'Cancelling...' : 'Cancel Generation'}
                 </Button>
               )}
-              {isComplete && (
-                <Button onClick={handleDownload} variant="primary">
-                  <Download size={16} className="mr-2" /> Download Dataset
+              {isComplete && !isPolicyBlocked && (
+                <Button onClick={() => handleDownload(false)} variant={isApproved ? 'primary' : 'secondary'}>
+                  <Download size={16} className="mr-2" /> {isApproved ? 'Download Approved CSV' : 'Download CSV (Unapproved)'}
+                </Button>
+              )}
+              {isPolicyBlocked && (
+                <Button onClick={() => handleDownload(true)} variant="secondary">
+                  <Download size={16} className="mr-2" /> Download (Inspection Only)
                 </Button>
               )}
             </div>
@@ -185,11 +203,21 @@ export default function JobTracker() {
               style={{ 
                 height: '100%', 
                 width: `${progressPercent}%`, 
-                backgroundColor: isFailed || isCancelled ? 'var(--error-color)' : isComplete ? 'var(--success-color)' : 'var(--text-primary)',
+                backgroundColor: isFailed || isCancelled
+                  ? 'var(--error-color)'
+                  : isComplete
+                    ? (isApproved ? 'var(--success-color)' : releaseMeta.color)
+                    : 'var(--text-primary)',
                 transition: 'width 0.5s ease'
               }} 
             />
           </div>
+
+          {isComplete && !isApproved && (
+            <div style={{ padding: '0.85rem 1rem', backgroundColor: releaseMeta.bg, color: releaseMeta.color, borderRadius: 'var(--radius-md)', fontSize: '0.875rem' }}>
+              <strong>Release Gate — {releaseMeta.label}:</strong> {job.release_reason || 'This artifact has not been approved under an explicit quality policy.'}
+            </div>
+          )}
 
           {isRunning && (
             <div className="flex justify-between items-center" style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>

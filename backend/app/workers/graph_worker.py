@@ -162,6 +162,8 @@ def run_generation_job(job_id: int):
 
     local_source_path = None
     synth_tmp_path = None
+    prepared_tmp_path = None
+    prepared_train_tmp_path = None
     train_tmp_path = None
     validation_tmp_path = None
     holdout_tmp_path = None
@@ -284,14 +286,27 @@ def run_generation_job(job_id: int):
             "requirement": ds["prompt"],
             "requirement_analysis": None,
             "real_data_path": source_path,
+            "prepared_data_path": None,
             "train_data_path": None,
+            "prepared_train_data_path": None,
             "validation_data_path": None,
             "holdout_data_path": None,
             "provenance_metadata": provenance_meta,
             "split_metadata": None,
             "holdout_isolated": False,
             "evaluation_mode": eval_config.get("evaluation_mode", "standard_reference"),
+            "requested_evaluation_mode": eval_config.get("evaluation_mode", "standard_reference"),
+            "strict_split_failed": False,
+            "strict_split_error": None,
             "evaluation_run_id": evaluation_run_id,
+            "intended_task": eval_config.get("intended_task", "synthetic_generation"),
+            "preparation_config": eval_config.get("preparation_config"),
+            "requested_generator": eval_config.get("requested_generator"),
+            "intelligence_profile": None,
+            "qualification_result": None,
+            "generator_compatibility": None,
+            "preparation_manifest": None,
+            "prompt_schema_conflicts": [],
             "schema_json": ds["schema_json"],
             "profile_json": ds["profile_json"],
             "relationships_json": ds["relationships_json"],
@@ -306,6 +321,8 @@ def run_generation_job(job_id: int):
             "evaluation_status": "PENDING",
             "acceptance_status": "UNDETERMINED",
             "quality_accepted": None,
+            "release_status": "NOT_READY",
+            "eligible_for_release": False,
             "evaluation_component": None,
             "iteration_history": [],
             "best_iteration": None,
@@ -331,6 +348,8 @@ def run_generation_job(job_id: int):
                 raise RuntimeError(
                     f"Workflow timed out after {WORKFLOW_TIMEOUT_SECONDS}s."
                 )
+        prepared_tmp_path = final_state.get("prepared_data_path")
+        prepared_train_tmp_path = final_state.get("prepared_train_data_path")
         train_tmp_path = final_state.get("train_data_path")
         validation_tmp_path = final_state.get("validation_data_path")
         holdout_tmp_path = final_state.get("holdout_data_path")
@@ -338,12 +357,15 @@ def run_generation_job(job_id: int):
             f"[JOB {job_id}] Workflow done in {time.time()-t_wf:.1f}s. "
             f"evaluation_status={final_state.get('evaluation_status')} "
             f"acceptance_status={final_state.get('acceptance_status')} "
+            f"release_status={final_state.get('release_status')} "
             f"best_iteration={final_state.get('best_iteration')}"
         )
 
     except Exception as e:
         logger.error(f"[JOB {job_id}] Workflow FAILED: {e}", exc_info=True)
         _cleanup_temp_file(local_source_path)
+        _cleanup_temp_file(prepared_tmp_path)
+        _cleanup_temp_file(prepared_train_tmp_path)
         _cleanup_temp_file(train_tmp_path)
         _cleanup_temp_file(validation_tmp_path)
         _cleanup_temp_file(holdout_tmp_path)
@@ -355,6 +377,8 @@ def run_generation_job(job_id: int):
     if _is_job_cancelled(job_id):
         logger.info(f"[JOB {job_id}] Cancelled before publishing artifact.")
         _cleanup_temp_file(local_source_path)
+        _cleanup_temp_file(prepared_tmp_path)
+        _cleanup_temp_file(prepared_train_tmp_path)
         _cleanup_temp_file(train_tmp_path)
         _cleanup_temp_file(validation_tmp_path)
         _cleanup_temp_file(holdout_tmp_path)
@@ -443,6 +467,24 @@ def run_generation_job(job_id: int):
         else:
             _cleanup_temp_file(synth_tmp_path)
             error_msg = final_state.get("status_message", "No synthetic data was produced.")
+            if not report:
+                report = {
+                    "evaluation_mode": final_state.get("evaluation_mode"),
+                    "requested_evaluation_mode": final_state.get("requested_evaluation_mode"),
+                    "strict_split_failed": bool(final_state.get("strict_split_failed")),
+                    "strict_split_error": final_state.get("strict_split_error"),
+                    "evaluation_status": "FAILED",
+                    "acceptance_status": "REJECTED" if (final_state.get("qualification_result") or {}).get("qualification_status") == "UNSUITABLE" else "UNDETERMINED",
+                    "quality_accepted": False if (final_state.get("qualification_result") or {}).get("qualification_status") == "UNSUITABLE" else None,
+                    "release_status": "NOT_READY",
+                    "eligible_for_release": False,
+                    "error_message": error_msg,
+                    "dataset_intelligence": {
+                        "profile_summary": (final_state.get("intelligence_profile") or {}).get("summary"),
+                        "qualification": final_state.get("qualification_result"),
+                        "generator_compatibility": final_state.get("generator_compatibility"),
+                    },
+                }
             logger.error(f"[JOB {job_id}] No data produced. Reason: {error_msg}")
             _db_update_job_status(
                 job_id,
@@ -463,6 +505,8 @@ def run_generation_job(job_id: int):
         )
     finally:
         _cleanup_temp_file(local_source_path)
+        _cleanup_temp_file(prepared_tmp_path)
+        _cleanup_temp_file(prepared_train_tmp_path)
         _cleanup_temp_file(train_tmp_path)
         _cleanup_temp_file(validation_tmp_path)
         _cleanup_temp_file(holdout_tmp_path)

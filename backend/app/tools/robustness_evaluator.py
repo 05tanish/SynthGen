@@ -104,28 +104,41 @@ def evaluate_robustness_constraints(
         # 3. Categorical allowed-values domain check
         elif family in {"categorical", "boolean"}:
             allowed = rule.get("allowed_values")
-            if allowed is not None:
-                allowed_set = {str(v) for v in allowed}
-                check_source = "explicit_constraint"
+            ref_non_null = ref_s.dropna().astype(str)
+            is_reference_unique_id = (
+                allowed is None
+                and family == "categorical"
+                and len(ref_non_null) >= 5
+                and ref_non_null.nunique() == len(ref_non_null)
+            )
+            if is_reference_unique_id:
+                warnings.append(
+                    f"Column '{col_name}' is 100% unique in reference data (likely an identifier/primary key); "
+                    "skipped reference-derived allowed_domain check so freshly generated synthetic IDs are not flagged as violations."
+                )
             else:
-                allowed_set = set(ref_s.dropna().astype(str).unique())
-                check_source = "reference_derived"
-            synth_valid = synth_s.dropna().astype(str)
-            if len(synth_valid):
-                invalid_mask = ~synth_valid.isin(allowed_set)
-                viol = int(invalid_mask.sum())
-                total_checks_evaluated += int(len(synth_valid))
-                total_violations += viol
-                checks.append({
-                    "column": col_name,
-                    "constraint": "allowed_domain",
-                    "source": check_source,
-                    "violations": viol,
-                    "checked_values": int(len(synth_valid)),
-                    "violation_rate": float(viol / len(synth_valid)),
-                    "example_violations": sorted(set(synth_valid[invalid_mask]))[:10],
-                    "passed": viol == 0,
-                })
+                if allowed is not None:
+                    allowed_set = {str(v) for v in allowed}
+                    check_source = "explicit_constraint"
+                else:
+                    allowed_set = set(ref_non_null.unique())
+                    check_source = "reference_derived"
+                synth_valid = synth_s.dropna().astype(str)
+                if len(synth_valid):
+                    invalid_mask = ~synth_valid.isin(allowed_set)
+                    viol = int(invalid_mask.sum())
+                    total_checks_evaluated += int(len(synth_valid))
+                    total_violations += viol
+                    checks.append({
+                        "column": col_name,
+                        "constraint": "allowed_domain",
+                        "source": check_source,
+                        "violations": viol,
+                        "checked_values": int(len(synth_valid)),
+                        "violation_rate": float(viol / len(synth_valid)),
+                        "example_violations": sorted(set(synth_valid[invalid_mask]))[:10],
+                        "passed": viol == 0,
+                    })
 
         # 4. Explicit uniqueness constraint
         if rule.get("unique") is True:

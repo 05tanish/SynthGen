@@ -31,10 +31,15 @@ from app.tools.provenance import (
     validate_comparison_identity,
 )
 from app.tools.acceptance_policy import (
+    determine_release_status,
     evaluate_acceptance_policy,
     iteration_objective_key,
     summarize_iteration_objective,
 )
+from app.tools.dataset_intelligence import profile_dataset_intelligence
+from app.tools.dataset_qualifier import UNSUITABLE, qualify_dataset
+from app.tools.data_preparation import PreparationConfig, fit_and_apply_preparation
+from app.tools.generator_compatibility import assess_generator_compatibility
 from app.schemas.evaluation import (
     AcceptanceStatus,
     ComponentResult,
@@ -42,6 +47,7 @@ from app.schemas.evaluation import (
     EvaluationReport,
     EvaluationStatus,
     IterationRecord,
+    ReleaseStatus,
 )
 from app.core.logging import logger
 
@@ -60,7 +66,7 @@ def _plan_signature(plan: dict) -> str:
 
 
 def _create_generator(requested_model, parameters, allow_slow_models=None):
-    """Resolve requested versus actually executable synthesizer explicitly."""
+    """Resolve requested versus actually executable synthesizer explicitly (3-tuple contract)."""
     actual_model = requested_model
     effective_input = parameters or {}
     fallback_reason = None
@@ -83,6 +89,43 @@ def _create_generator(requested_model, parameters, allow_slow_models=None):
     return generator, actual_model, fallback_reason
 
 
+def _resolve_generator_with_compatibility(requested_model, parameters, allow_slow_models=None, compatibility=None):
+    """Compatibility-aware wrapper over _create_generator preserving its 3-tuple API."""
+    compat_map = {item["generator"]: item for item in (compatibility or []) if isinstance(item, dict)}
+    candidate_model = requested_model
+    candidate_params = parameters or {}
+    compat_reasons = []
+
+    if candidate_model in compat_map and not compat_map[candidate_model].get("compatible"):
+        reasons = "; ".join(r.rstrip(".") for r in (compat_map[candidate_model].get("reasons") or []))
+        reason_text = reasons[0].lower() + reasons[1:] if reasons else "unsupported schema/runtime"
+        compat_reasons.append(
+            f"Requested generator '{candidate_model}' is incompatible with prepared dataset: {reason_text}."
+        )
+        alt = next(
+            (name for name in ("GaussianCopula", "CTGAN", "TVAE")
+             if name != candidate_model and (compat_map.get(name) or {}).get("compatible")),
+            None,
+        )
+        if alt is None:
+            raise RuntimeError(
+                f"No compatible generator is available for this dataset. "
+                f"Requested '{candidate_model}' failed: {reasons or 'incompatible schema'}."
+            )
+        candidate_model = alt
+        candidate_params = {}
+
+    generator, actual_model, runtime_reason = _create_generator(
+        candidate_model, candidate_params, allow_slow_models=allow_slow_models
+    )
+    all_reasons = list(compat_reasons)
+    if runtime_reason:
+        all_reasons.append(runtime_reason)
+    fallback_reason = " ".join(all_reasons) if all_reasons else None
+    compatibility_status = (compat_map.get(actual_model) or {}).get("status")
+    return generator, actual_model, fallback_reason, compatibility_status
+
+
 def _align_row_count(synthetic_df, target_row_count: int, seed: int = 42):
     """Align synthetic output rows BEFORE evaluation so the evaluated artifact is final."""
     import pandas as pd
@@ -97,35 +140,152 @@ def _align_row_count(synthetic_df, target_row_count: int, seed: int = 42):
     return synthetic_df.reset_index(drop=True)
 
 
+def _detect_prompt_schema_conflicts(requirement_analysis: dict, columns: list) -> list:
+    """Detect conflicts where a user prompt references columns absent from the uploaded dataset."""
+    if not isinstance(requirement_analysis, dict) or not columns:
+        return []
+    available = {str(c).strip().lower() for c in columns}
+    conflicts = []
+    for key in ("required_columns", "target_columns", "requested_columns"):
+        requested = requirement_analysis.get(key)
+        if not isinstance(requested, list):
+            continue
+        missing = [
+            str(col) for col in requested
+            if isinstance(col, str) and col.strip().lower() not in available
+        ]
+        if missing:
+            conflicts.append(
+                f"Prompt referenced column(s) not present in uploaded reference dataset: {missing}. "
+                "The uploaded reference dataset was retained as the training source."
+            )
+    return conflicts
+
+
+def assess_dataset_node(state: GraphState) -> GraphState:
+    """Run intelligence profiling, generator compatibility, and qualification on reference data."""
+    logger.info("Executing assess_dataset_node...")
+    real_data_path = state.get("real_data_path")
+    if not real_data_path or not os.path.exists(real_data_path):
+        state["qualification_result"] = {
+            "qualification_status": UNSUITABLE,
+            "reasons": [f"Reference dataset file is missing or unreadable: {real_data_path}"],
+            "warnings": [],
+            "required_preparation": [],
+            "unsupported_operations": ["all"],
+        }
+        state["status_message"] = "Dataset qualification failed: reference file missing."
+        return state
+
+    import pandas as pd
+
+    try:
+        df = pd.read_csv(real_data_path)
+    except Exception as exc:
+        state["qualification_result"] = {
+            "qualification_status": UNSUITABLE,
+            "reasons": [f"Failed to read reference dataset: {exc}"],
+            "warnings": [],
+            "required_preparation": [],
+            "unsupported_operations": ["all"],
+        }
+        state["status_message"] = f"Dataset qualification failed: {exc}"
+        return state
+
+    eval_cfg = state.get("evaluation_config") or {}
+    intended_task = state.get("intended_task") or eval_cfg.get("intended_task") or "synthetic_generation"
+    target_column = eval_cfg.get("target_column")
+    task_type = eval_cfg.get("task_type")
+    provenance = state.get("provenance_metadata") or {}
+
+    profile = profile_dataset_intelligence(df, target_column=target_column, task_type=task_type)
+    compatibility = assess_generator_compatibility(profile)
+    qualification = qualify_dataset(
+        profile,
+        intended_task=intended_task,
+        target_column=target_column,
+        task_type=task_type,
+        provenance=provenance,
+        generator_compatibility=compatibility,
+    )
+
+    state["intelligence_profile"] = profile
+    state["generator_compatibility"] = compatibility
+    state["qualification_result"] = qualification
+    state["status_message"] = (
+        f"Dataset assessed: qualification={qualification['qualification_status']} "
+        f"(task={intended_task}, {len(df)} rows x {len(df.columns)} cols)."
+    )
+    return state
+
+
 def prepare_evaluation_split_node(state: GraphState) -> GraphState:
-    """Create a strict train/holdout split BEFORE generator training when enabled."""
+    """Create a strict train/holdout split BEFORE preprocessing fitting or generator training.
+
+    FAIL CLOSED: if strict_validation is requested and splitting fails, we preserve
+    requested_evaluation_mode='strict_validation' and evaluation_mode='strict_validation',
+    set strict_split_failed=True, and NEVER silently downgrade to standard_reference.
+    """
     evaluation_config = state.get("evaluation_config") or {}
+    prior_origin = (state.get("provenance_metadata") or {}).get("origin")
+    default_mode = (
+        EvaluationMode.PROMPT_SEED.value
+        if prior_origin == "prompt_seed"
+        else EvaluationMode.STANDARD_REFERENCE.value
+    )
     requested_mode = str(
-        state.get("evaluation_mode")
+        state.get("requested_evaluation_mode")
+        or state.get("evaluation_mode")
         or evaluation_config.get("evaluation_mode")
-        or EvaluationMode.STANDARD_REFERENCE.value
+        or default_mode
     ).strip().lower()
     if requested_mode not in {m.value for m in EvaluationMode}:
-        requested_mode = EvaluationMode.STANDARD_REFERENCE.value
+        requested_mode = default_mode
+    state["requested_evaluation_mode"] = requested_mode
     state["evaluation_mode"] = requested_mode
 
-    if requested_mode != EvaluationMode.STRICT_VALIDATION.value:
+    requires_presplit = requested_mode in {
+        EvaluationMode.STRICT_VALIDATION.value,
+        EvaluationMode.PROMPT_SEED.value,
+    }
+    if not requires_presplit:
         state["holdout_isolated"] = False
+        state["strict_split_failed"] = False
+        state["strict_split_error"] = None
         return state
 
     if state.get("train_data_path") and state.get("holdout_data_path"):
         if os.path.exists(state["train_data_path"]) and os.path.exists(state["holdout_data_path"]):
             state["holdout_isolated"] = True
+            state["strict_split_failed"] = False
+            state["strict_split_error"] = None
             return state
 
     real_data_path = state.get("real_data_path")
     if not real_data_path or not os.path.exists(real_data_path):
+        error_msg = f"Reference file is missing or unreadable for pre-training split: {real_data_path}"
+        logger.error(f"{requested_mode} split failed closed: {error_msg}")
         state["holdout_isolated"] = False
+        state["strict_split_failed"] = True
+        state["strict_split_error"] = error_msg
+        state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
+        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
         return state
 
     import pandas as pd
 
-    reference_df = pd.read_csv(real_data_path)
+    try:
+        reference_df = pd.read_csv(real_data_path)
+    except Exception as exc:
+        error_msg = f"Failed to read reference dataset for pre-training split: {exc}"
+        logger.error(f"{requested_mode} split failed closed: {error_msg}")
+        state["holdout_isolated"] = False
+        state["strict_split_failed"] = True
+        state["strict_split_error"] = error_msg
+        state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
+        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
+        return state
+
     test_size = float(evaluation_config.get("test_size", 0.2))
     validation_size = float(evaluation_config.get("validation_size", 0.0))
     seed = int(evaluation_config.get("random_seed", 42))
@@ -142,10 +302,18 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
             task_type=task_type,
         )
     except Exception as exc:
-        logger.warning(f"Strict validation split failed: {exc}. Falling back to standard_reference mode.")
-        state["evaluation_mode"] = EvaluationMode.STANDARD_REFERENCE.value
+        error_msg = str(exc)
+        logger.error(
+            f"{requested_mode} split FAILED CLOSED: {error_msg}. "
+            "Refusing to fall back to standard_reference mode."
+        )
+        state["evaluation_mode"] = requested_mode
+        state["requested_evaluation_mode"] = requested_mode
         state["holdout_isolated"] = False
-        state["split_metadata"] = {"split_performed_before_training": False, "error": str(exc)}
+        state["strict_split_failed"] = True
+        state["strict_split_error"] = error_msg
+        state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
+        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
         return state
 
     if len(split_result) == 4:
@@ -169,10 +337,100 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     state["holdout_data_path"] = holdout_tmp.name
     state["split_metadata"] = split_meta
     state["holdout_isolated"] = True
+    state["strict_split_failed"] = False
+    state["strict_split_error"] = None
     state["status_message"] = (
         f"Strict validation split ready: {len(train_df)} train"
         + (f" / {len(val_df)} validation" if val_df is not None else "")
         + f" / {len(holdout_df)} untouched holdout rows."
+    )
+    return state
+
+
+def prepare_data_node(state: GraphState) -> GraphState:
+    """Prepare a reversible copy of the training/reference data WITHOUT mutating originals.
+
+    - In strict_validation mode: fits learned transforms ONLY on train_data_path.
+      Holdout rows are never read or modified by preparation.
+    - In robustness_test mode: intentionally preserves missingness, duplicates,
+      outliers, and rare categories so robustness behavior is genuinely tested.
+    """
+    logger.info("Executing prepare_data_node...")
+    if state.get("strict_split_failed"):
+        return state
+
+    qualification = state.get("qualification_result") or {}
+    if qualification.get("qualification_status") == UNSUITABLE:
+        state["status_message"] = (
+            "Preparation skipped: dataset is UNSUITABLE "
+            f"({'; '.join(qualification.get('reasons') or ['blocking issues detected'])})."
+        )
+        return state
+
+    eval_cfg = state.get("evaluation_config") or {}
+    intended_task = state.get("intended_task") or eval_cfg.get("intended_task") or "synthetic_generation"
+    raw_prep_cfg = state.get("preparation_config") or eval_cfg.get("preparation_config") or {}
+    is_strict = bool(
+        state.get("evaluation_mode") in {
+            EvaluationMode.STRICT_VALIDATION.value,
+            EvaluationMode.PROMPT_SEED.value,
+        }
+        and state.get("holdout_isolated")
+        and state.get("train_data_path")
+        and os.path.exists(state["train_data_path"])
+    )
+    source_path = state["train_data_path"] if is_strict else state.get("real_data_path")
+    if not source_path or not os.path.exists(source_path):
+        return state
+
+    import pandas as pd
+
+    source_df = pd.read_csv(source_path)
+
+    if intended_task == "robustness_test":
+        # Preserve deliberately imperfect data conditions for robustness testing.
+        cfg = PreparationConfig(
+            rename_duplicate_columns=True,
+            normalize_whitespace_case=False,
+            parse_datetime_strings=False,
+            convert_numeric_strings=False,
+            invalid_numeric_strategy="keep",
+            missing_strategy="keep",
+            duplicate_strategy="keep",
+            cap_outliers_iqr=False,
+        )
+        prep_mode = "robustness_test_preserve_imperfections"
+    else:
+        allowed_fields = set(PreparationConfig.__dataclass_fields__.keys())
+        filtered = {k: v for k, v in raw_prep_cfg.items() if k in allowed_fields}
+        cfg = PreparationConfig(**filtered)
+        prep_mode = "standard_non_destructive"
+
+    prepared_df, manifest, _stats = fit_and_apply_preparation(source_df, cfg)
+    is_prompt_seed = state.get("evaluation_mode") == EvaluationMode.PROMPT_SEED.value
+    manifest["preparation_mode"] = prep_mode
+    manifest["fit_scope"] = (
+        "seed_training_split_only" if (is_strict and is_prompt_seed)
+        else ("training_partition_only" if is_strict else "reference_copy")
+    )
+    manifest["holdout_touched"] = False
+    manifest["source_role"] = (
+        "seed_training_split" if (is_strict and is_prompt_seed)
+        else ("training_partition" if is_strict else "full_reference")
+    )
+
+    tmp = tempfile.NamedTemporaryFile(suffix="_prepared.csv", delete=False)
+    prepared_df.to_csv(tmp.name, index=False)
+    tmp.close()
+
+    if is_strict:
+        state["prepared_train_data_path"] = tmp.name
+    else:
+        state["prepared_data_path"] = tmp.name
+    state["preparation_manifest"] = manifest
+    state["status_message"] = (
+        f"Prepared {len(prepared_df)} rows ({manifest['transformation_count']} transform(s), "
+        f"fit_scope={manifest['fit_scope']}, original_mutated=False)."
     )
     return state
 
@@ -210,10 +468,34 @@ def plan_generation_node(state: GraphState) -> GraphState:
                 logger.info(f"Using cached relationships for dataset {dataset_id}")
                 state["relationships_json"] = cached_relationships
 
+    # Check prompt vs uploaded reference dataset schema conflicts (never replace uploaded data!)
+    ref_columns = list(((state.get("intelligence_profile") or {}).get("columns") or {}).keys())
+    if state.get("requirement_analysis") and ref_columns:
+        conflicts = _detect_prompt_schema_conflicts(state["requirement_analysis"], ref_columns)
+        if conflicts:
+            state["prompt_schema_conflicts"] = conflicts
+            for msg in conflicts:
+                logger.warning(f"Prompt/schema conflict: {msg}")
+
+    # Allow explicit caller-requested generator override while recording compatibility later.
+    explicit_gen = state.get("requested_generator") or (state.get("evaluation_config") or {}).get("requested_generator")
+    if explicit_gen:
+        state["generation_plan"] = {
+            "selected_model": str(explicit_gen),
+            "parameters": {},
+            "random_seed": int((state.get("evaluation_config") or {}).get("random_seed", 42)),
+            "reasoning": f"Explicitly requested generator '{explicit_gen}'.",
+        }
+        state["status_message"] = f"Using explicitly requested generator '{explicit_gen}'."
+        return state
+
     planner = GenerationPlannerAgent()
+    planner_profile = state.get("profile_json") or {}
+    if state.get("intelligence_profile") and not planner_profile:
+        planner_profile = (state["intelligence_profile"].get("summary") or {})
     plan = planner.plan(
         schema_json=state.get("profile_json") or state.get("schema_json") or {},
-        profile_json=state.get("profile_json") or {},
+        profile_json=planner_profile,
         relationships_json=state.get("relationships_json") or {},
         requirement=state.get("requirement"),  # Pass user's custom prompt
         requirement_analysis=state.get("requirement_analysis"), # Pass extracted NLP constraints
@@ -227,12 +509,38 @@ def plan_generation_node(state: GraphState) -> GraphState:
 def generate_data_node(state: GraphState) -> GraphState:
     logger.info("Executing generate_data_node...")
     try:
-        # Ensure strict validation split runs even if caller invoked this node directly.
+        # Fail closed if qualification explicitly marked dataset UNSUITABLE.
+        qualification = state.get("qualification_result") or {}
+        if qualification.get("qualification_status") == UNSUITABLE:
+            reasons = "; ".join(qualification.get("reasons") or ["Dataset is unsuitable for generation."])
+            logger.error(f"generate_data_node blocked: dataset UNSUITABLE ({reasons})")
+            state["is_successful"] = False
+            state["iteration"] = state.get("max_iterations", 1)
+            state["status_message"] = f"Generation blocked: dataset qualification is UNSUITABLE ({reasons})."
+            return state
+
+        # Ensure pre-training split runs for strict_validation and prompt_seed even if caller invoked this node directly.
+        req_mode = state.get("requested_evaluation_mode") or state.get("evaluation_mode")
         if (
-            state.get("evaluation_mode") == EvaluationMode.STRICT_VALIDATION.value
+            req_mode in {EvaluationMode.STRICT_VALIDATION.value, EvaluationMode.PROMPT_SEED.value}
             and not state.get("train_data_path")
+            and not state.get("strict_split_failed")
         ):
             state = prepare_evaluation_split_node(state)
+
+        # Fail closed if strict_validation or prompt_seed split could NOT isolate holdout.
+        if (
+            (state.get("requested_evaluation_mode") or state.get("evaluation_mode"))
+            in {EvaluationMode.STRICT_VALIDATION.value, EvaluationMode.PROMPT_SEED.value}
+            and (state.get("strict_split_failed") or not state.get("holdout_isolated"))
+        ):
+            reason = state.get("strict_split_error") or "Holdout partition was not isolated before training."
+            logger.error(f"generate_data_node FAILED CLOSED in {req_mode} mode: {reason}")
+            state["is_successful"] = False
+            state["iteration"] = state.get("max_iterations", 1)
+            state["status_message"] = f"{req_mode} failed closed (no silent fallback): {reason}"
+            return state
+
         return _generate_data_node_impl(state)
     except Exception as e:
         logger.error(f"generate_data_node failed: {e}", exc_info=True)
@@ -257,24 +565,43 @@ def _generate_data_node_impl(state: GraphState) -> GraphState:
         attempted.append(sig)
     state["attempted_plan_signatures"] = attempted
 
-    # STRICT ISOLATION: In strict_validation mode, fit ONLY on train_data_path.
-    # The untouched holdout partition is NEVER read by this node.
+    # STRICT ISOLATION: In strict_validation / prompt_seed mode, fit ONLY on train partition
+    # (prepared copy if available, else raw train_data_path). Holdout is NEVER read.
+    is_prompt_seed_mode = state.get("evaluation_mode") == EvaluationMode.PROMPT_SEED.value
     holdout_isolated = bool(
-        state.get("evaluation_mode") == EvaluationMode.STRICT_VALIDATION.value
+        state.get("evaluation_mode") in {
+            EvaluationMode.STRICT_VALIDATION.value,
+            EvaluationMode.PROMPT_SEED.value,
+        }
         and state.get("holdout_isolated")
         and state.get("train_data_path")
         and os.path.exists(state["train_data_path"])
     )
     if holdout_isolated:
-        fit_source_path = state["train_data_path"]
-        fit_source_role = "training_partition"
+        prep_train = state.get("prepared_train_data_path")
+        if prep_train and os.path.exists(prep_train):
+            fit_source_path = prep_train
+            fit_source_role = "seed_training_split" if is_prompt_seed_mode else "prepared_training_partition"
+        else:
+            fit_source_path = state["train_data_path"]
+            fit_source_role = "seed_training_split" if is_prompt_seed_mode else "training_partition"
     else:
-        fit_source_path = state.get("real_data_path")
-        fit_source_role = "full_reference"
+        prep_ref = state.get("prepared_data_path")
+        if prep_ref and os.path.exists(prep_ref):
+            fit_source_path = prep_ref
+            fit_source_role = "prepared_reference"
+        else:
+            fit_source_path = state.get("real_data_path")
+            fit_source_role = "full_reference"
 
     if not fit_source_path or not os.path.exists(fit_source_path):
         raise ValueError(f"Training source path is missing or invalid: {fit_source_path}")
     real_df = pd.read_csv(fit_source_path)
+
+    # Assess compatibility on the ACTUAL fit DataFrame (prepared train/reference).
+    fit_profile = profile_dataset_intelligence(real_df)
+    compatibility = assess_generator_compatibility(fit_profile)
+    state["generator_compatibility"] = compatibility
 
     original_row_count = len(real_df)
     fit_df = real_df
@@ -301,7 +628,9 @@ def _generate_data_node_impl(state: GraphState) -> GraphState:
             logger.warning(f"Stratified sampling failed: {e}. Using random sampling.")
             fit_df = real_df.sample(n=sample_size, random_state=random_seed)
 
-    generator, actual_model, fallback_reason = _create_generator(requested_model, params)
+    generator, actual_model, fallback_reason, compatibility_status = _resolve_generator_with_compatibility(
+        requested_model, params, compatibility=compatibility
+    )
     if fallback_reason:
         logger.warning(f"Requested model '{requested_model}' resolved to '{actual_model}': {fallback_reason}")
     model_name = actual_model
@@ -360,6 +689,7 @@ def _generate_data_node_impl(state: GraphState) -> GraphState:
         "requested_generator": requested_model,
         "actual_generator": model_name,
         "fallback_reason": fallback_reason,
+        "compatibility_status": compatibility_status,
         "effective_parameters": generator.effective_parameters,
         "random_seed": random_seed,
         "sampling_seed_applied": bool(getattr(generator, "random_seed_applied", False)),
@@ -514,25 +844,60 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     real_df = pd.read_csv(real_data_path)
     synth_df = pd.read_csv(synth_data_path)
 
-    # Check if strict_validation pre-split partitions exist
+    # Check if strict_validation or prompt_seed was requested and preserve it (NEVER silently downgrade!)
+    prior_origin = prior_provenance.get("origin")
+    default_eval_mode = (
+        EvaluationMode.PROMPT_SEED.value
+        if prior_origin == "prompt_seed"
+        else EvaluationMode.STANDARD_REFERENCE.value
+    )
+    requested_mode = str(
+        state.get("requested_evaluation_mode")
+        or state.get("evaluation_mode")
+        or (state.get("evaluation_config") or {}).get("evaluation_mode")
+        or default_eval_mode
+    ).strip().lower()
+    is_prompt_seed = (requested_mode == EvaluationMode.PROMPT_SEED.value) or (
+        prior_origin == "prompt_seed" and requested_mode != EvaluationMode.STRICT_VALIDATION.value
+    )
+    requires_presplit = requested_mode in {
+        EvaluationMode.STRICT_VALIDATION.value,
+        EvaluationMode.PROMPT_SEED.value,
+    }
+    strict_split_failed = bool(state.get("strict_split_failed"))
+    strict_split_error = state.get("strict_split_error")
+
     train_data_path = state.get("train_data_path")
     holdout_data_path = state.get("holdout_data_path")
     has_presplit = bool(
-        state.get("evaluation_mode") == EvaluationMode.STRICT_VALIDATION.value
+        requires_presplit
         and state.get("holdout_isolated")
+        and not strict_split_failed
         and train_data_path and holdout_data_path
         and os.path.exists(train_data_path) and os.path.exists(holdout_data_path)
     )
+    if requires_presplit and not has_presplit:
+        strict_split_failed = True
+        strict_split_error = strict_split_error or (
+            f"{requested_mode} was requested, but isolated train/holdout partitions are not available."
+        )
+        state["strict_split_failed"] = True
+        state["strict_split_error"] = strict_split_error
+        evaluation_mode = requested_mode
+    elif has_presplit:
+        evaluation_mode = requested_mode
+    else:
+        evaluation_mode = requested_mode if is_prompt_seed else EvaluationMode.STANDARD_REFERENCE.value
+
+    state["requested_evaluation_mode"] = requested_mode
+    state["evaluation_mode"] = evaluation_mode
+
     train_df = pd.read_csv(train_data_path) if has_presplit else None
     holdout_df = pd.read_csv(holdout_data_path) if has_presplit else None
 
     # Use training partition as reference for statistical/privacy/data-quality comparisons
     # when strict_validation is active, so holdout rows never leak into diagnostics either.
     comparison_ref_df = train_df if has_presplit else real_df
-    evaluation_mode = (
-        EvaluationMode.STRICT_VALIDATION.value if has_presplit else EvaluationMode.STANDARD_REFERENCE.value
-    )
-    state["evaluation_mode"] = evaluation_mode
 
     evaluation_config = state.get("evaluation_config") or {}
     component_errors = []
@@ -591,23 +956,57 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
             sensitive_attributes=evaluation_config.get("sensitive_attributes"),
         ),
     )
-    ml_result = evaluate_component(
-        "ml_utility",
-        lambda: evaluate_ml_utility(
-            comparison_ref_df,
-            synth_df,
-            target_column=evaluation_config.get("target_column"),
-            task_type=evaluation_config.get("task_type"),
-            random_seed=int(evaluation_config.get("random_seed", 42)),
-            random_seeds=evaluation_config.get("ml_seeds"),
-            test_size=float(evaluation_config.get("test_size", 0.2)),
-            real_train_data=train_df,
-            real_test_data=holdout_df,
-            holdout_isolated=has_presplit,
-            match_training_size=bool(evaluation_config.get("match_training_size", False)),
-            enabled=evaluation_config.get("ml_utility_enabled", True),
-        ),
-    )
+    if strict_split_failed:
+        ml_result = {
+            "status": "FAILED",
+            "task": None,
+            "target_column": evaluation_config.get("target_column"),
+            "evaluation_mode": evaluation_mode,
+            "reference_source": "llm_generated_seed" if is_prompt_seed else None,
+            "holdout_isolated": False,
+            "reason": f"{evaluation_mode} split failed closed: {strict_split_error}",
+            "metrics": {},
+            "metric_differences": {},
+            "errors": [{
+                "component": "ml_utility",
+                "message": f"{evaluation_mode} failed closed: {strict_split_error}",
+            }],
+            "configuration": {
+                "evaluation_mode": evaluation_mode,
+                "requested_evaluation_mode": requested_mode,
+                "holdout_isolated": False,
+            },
+            "limitations": [
+                "Leakage-free ML utility was NOT computed because the pre-training split could not be performed.",
+                "No silent fallback to standard_reference mode occurred.",
+            ],
+        }
+        component_errors.append({
+            "component": "provenance_guard",
+            "message": f"{evaluation_mode} failed closed: {strict_split_error}",
+            "exception_type": "StrictValidationError",
+        })
+        component_timings["ml_utility"] = 0.0
+    else:
+        ml_result = evaluate_component(
+            "ml_utility",
+            lambda: evaluate_ml_utility(
+                comparison_ref_df,
+                synth_df,
+                target_column=evaluation_config.get("target_column"),
+                task_type=evaluation_config.get("task_type"),
+                random_seed=int(evaluation_config.get("random_seed", 42)),
+                random_seeds=evaluation_config.get("ml_seeds"),
+                test_size=float(evaluation_config.get("test_size", 0.2)),
+                real_train_data=train_df,
+                real_test_data=holdout_df,
+                holdout_isolated=has_presplit,
+                match_training_size=bool(evaluation_config.get("match_training_size", False)),
+                enabled=evaluation_config.get("ml_utility_enabled", True),
+                prompt_seed_mode=is_prompt_seed,
+                reference_source="llm_generated_seed" if is_prompt_seed else None,
+            ),
+        )
     robustness_result = evaluate_component(
         "robustness",
         lambda: evaluate_robustness_constraints(
@@ -665,9 +1064,19 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         robustness_details=robustness_result,
         policy=policy_config,
         holdout_isolated=has_presplit,
+        requested_evaluation_mode=requested_mode,
+        strict_split_failed=strict_split_failed,
+        strict_split_error=strict_split_error,
     )
     acceptance_status = acceptance_decision.status.value
     quality_accepted = acceptance_decision.accepted
+    release_status, eligible_for_release, release_reason = determine_release_status(
+        generation_status="completed",
+        evaluation_status=evaluation_status,
+        acceptance_status=acceptance_status,
+        policy_configured=acceptance_decision.policy_configured,
+        artifact_available=True,
+    )
 
     artifact_sha256 = state.get("artifact_sha256") or compute_file_sha256(synth_data_path)
     actual_ref_sha256 = expected_ref_sha or compute_file_sha256(real_data_path)
@@ -684,6 +1093,11 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         )
         if prior_provenance.get(k) is not None
     }
+    if is_prompt_seed and "reference_source" not in preserved_extra:
+        preserved_extra["reference_source"] = "llm_generated_seed"
+        preserved_extra["generator_training_source"] = (
+            "seed_training_split" if has_presplit else "full_seed"
+        )
     provenance = build_provenance_metadata(
         frame=real_df,
         dataset_role=prior_provenance.get("dataset_role", "reference"),
@@ -824,12 +1238,41 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         f"Evaluation {evaluation_status.lower()}; acceptance is {acceptance_status.lower()}."
     )
 
+    all_limitations = [
+        "Component completion does not imply quality acceptance; acceptance follows the explicit configured policy.",
+        "Privacy indicators are empirical and do not provide formal anonymity or differential-privacy guarantees.",
+        "ML utility is task-specific and cannot establish universal synthetic data quality.",
+    ]
+    if provenance.get("origin") == "prompt_seed":
+        all_limitations.append(
+            "Reference dataset is an LLM-generated seed, NOT authentic real-world observations. "
+            "Evaluation measures consistency with the generated seed only and does not validate real-world fidelity."
+        )
+    if strict_split_failed:
+        all_limitations.append(
+            f"Strict validation failed closed ({strict_split_error}). No leakage-free generalization claim is supported."
+        )
+
+    dataset_intelligence_summary = {
+        "profile_summary": (state.get("intelligence_profile") or {}).get("summary"),
+        "qualification": state.get("qualification_result"),
+        "generator_compatibility": state.get("generator_compatibility"),
+    }
+    prompt_conflicts = list(state.get("prompt_schema_conflicts") or [])
+    if prompt_conflicts:
+        all_warnings.extend(prompt_conflicts)
+
     report = EvaluationReport(
         evaluation_run_id=evaluation_run_id,
         evaluation_mode=evaluation_mode,
+        requested_evaluation_mode=requested_mode,
+        strict_split_failed=strict_split_failed,
+        strict_split_error=strict_split_error,
         evaluation_status=evaluation_status,
         acceptance_status=acceptance_status,
         quality_accepted=quality_accepted,
+        release_status=release_status,
+        eligible_for_release=eligible_for_release,
         failed_component=component_errors[0]["component"] if component_errors else None,
         error_message=component_errors[0]["message"] if component_errors else None,
         components=components,
@@ -843,16 +1286,15 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         component_statuses=component_statuses,
         errors=component_errors,
         warnings=all_warnings,
-        execution_metadata=execution_metadata,
+        execution_metadata={**execution_metadata, "release_reason": release_reason},
         provenance=provenance,
         acceptance_decision=acceptance_decision.model_dump(mode="json"),
+        dataset_intelligence=dataset_intelligence_summary,
+        preparation_manifest=dict(state.get("preparation_manifest") or {}),
+        prompt_schema_conflicts=prompt_conflicts,
         iteration_history=history,
         best_iteration=best_iteration,
-        limitations=[
-            "Component completion does not imply quality acceptance; acceptance follows the explicit configured policy.",
-            "Privacy indicators are empirical and do not provide formal anonymity or differential-privacy guarantees.",
-            "ML utility is task-specific and cannot establish universal synthetic data quality.",
-        ],
+        limitations=all_limitations,
     )
     report_dict = report.model_dump(mode="json")
 
@@ -870,8 +1312,10 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     state["evaluation_status"] = evaluation_status
     state["acceptance_status"] = acceptance_status
     state["quality_accepted"] = quality_accepted
+    state["release_status"] = release_status
+    state["eligible_for_release"] = eligible_for_release
     state["evaluation_summary"] = summary
-    state["is_successful"] = bool(quality_accepted is True)
+    state["is_successful"] = bool(eligible_for_release)
     state["iteration"] = current_iteration + 1
     state["status_message"] = summary
     return state

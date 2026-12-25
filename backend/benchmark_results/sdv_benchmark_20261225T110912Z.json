@@ -1,0 +1,3266 @@
+{
+  "benchmark_suite": "sdv_real_generators_v1",
+  "timestamp_utc": "20261225T110912Z",
+  "environment": {
+    "platform": "macOS-15.5-arm64-arm-64bit",
+    "python_version": "3.12.5",
+    "logical_cpu_count": 8,
+    "runtime_probe": {
+      "sdv_importable": true,
+      "torch_importable": true,
+      "errors": {},
+      "torch_version": "2.14.0",
+      "sdv_version": "1.38.3"
+    }
+  },
+  "models_requested": [
+    "GaussianCopula",
+    "CTGAN",
+    "TVAE"
+  ],
+  "seeds": [
+    42,
+    43
+  ],
+  "total_runs": 42,
+  "completed_runs": 42,
+  "failed_runs": 0,
+  "results": [
+    {
+      "dataset": "numerical_regression",
+      "dataset_sha256": "f04805408712b8a360acd09d6f3dce25cedfa7bcee47261a3a1ca1b5df4929ba",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "51243b0836d34139ace553b876b68a28e1a73873f091d3da74024bbfa2a6eecb",
+        "holdout_indices_sha256": "3631405df21e7bb0f12b1e95980b041137b67f08131fae7b2e40415618dc2510"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.008551893816406761,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "mae": 0.5850257289754801,
+          "rmse": 0.7816578129576583,
+          "r2": 0.9524615917318741,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        },
+        "TSTR": {
+          "mae": 0.816868023382316,
+          "rmse": 1.0442138742811604,
+          "r2": 0.9151620416830459,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2732
+    },
+    {
+      "dataset": "numerical_regression",
+      "dataset_sha256": "f04805408712b8a360acd09d6f3dce25cedfa7bcee47261a3a1ca1b5df4929ba",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "13760e98fd05db0767186f3a90995694f940ced693ff3787b40a1e55113cb4c0",
+        "holdout_indices_sha256": "b0d3aadc8ccaf21dd7890254bab7ca38e04b426a39b8087805b7953bbef44c8f"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.007626875782958869,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "mae": 0.569133621926979,
+          "rmse": 0.7190171219723198,
+          "r2": 0.9667190513485608,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        },
+        "TSTR": {
+          "mae": 0.623374587576693,
+          "rmse": 0.8446503015875784,
+          "r2": 0.9540726787821369,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.1854
+    },
+    {
+      "dataset": "numerical_regression",
+      "dataset_sha256": "f04805408712b8a360acd09d6f3dce25cedfa7bcee47261a3a1ca1b5df4929ba",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "51243b0836d34139ace553b876b68a28e1a73873f091d3da74024bbfa2a6eecb",
+        "holdout_indices_sha256": "3631405df21e7bb0f12b1e95980b041137b67f08131fae7b2e40415618dc2510"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.02089673888661864,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "mae": 0.5850257289754801,
+          "rmse": 0.7816578129576583,
+          "r2": 0.9524615917318741,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        },
+        "TSTR": {
+          "mae": 4.555275078598365,
+          "rmse": 5.327857219108952,
+          "r2": -1.2085968333509225,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "R\u00b2 drop (2.1611) exceeds policy tolerance 0.2."
+      ],
+      "runtime_seconds": 1.58
+    },
+    {
+      "dataset": "numerical_regression",
+      "dataset_sha256": "f04805408712b8a360acd09d6f3dce25cedfa7bcee47261a3a1ca1b5df4929ba",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "13760e98fd05db0767186f3a90995694f940ced693ff3787b40a1e55113cb4c0",
+        "holdout_indices_sha256": "b0d3aadc8ccaf21dd7890254bab7ca38e04b426a39b8087805b7953bbef44c8f"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.03286257811933156,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "mae": 0.569133621926979,
+          "rmse": 0.7190171219723198,
+          "r2": 0.9667190513485608,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        },
+        "TSTR": {
+          "mae": 4.295303496745162,
+          "rmse": 5.300623351990796,
+          "r2": -0.8087190943504152,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "R\u00b2 drop (1.7754) exceeds policy tolerance 0.2."
+      ],
+      "runtime_seconds": 0.5083
+    },
+    {
+      "dataset": "numerical_regression",
+      "dataset_sha256": "f04805408712b8a360acd09d6f3dce25cedfa7bcee47261a3a1ca1b5df4929ba",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "51243b0836d34139ace553b876b68a28e1a73873f091d3da74024bbfa2a6eecb",
+        "holdout_indices_sha256": "3631405df21e7bb0f12b1e95980b041137b67f08131fae7b2e40415618dc2510"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.009882459280883396,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "mae": 0.5850257289754801,
+          "rmse": 0.7816578129576583,
+          "r2": 0.9524615917318741,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        },
+        "TSTR": {
+          "mae": 3.6304722783639742,
+          "rmse": 4.367056184660229,
+          "r2": -0.4838460624032621,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "R\u00b2 drop (1.4363) exceeds policy tolerance 0.2."
+      ],
+      "runtime_seconds": 0.388
+    },
+    {
+      "dataset": "numerical_regression",
+      "dataset_sha256": "f04805408712b8a360acd09d6f3dce25cedfa7bcee47261a3a1ca1b5df4929ba",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "13760e98fd05db0767186f3a90995694f940ced693ff3787b40a1e55113cb4c0",
+        "holdout_indices_sha256": "b0d3aadc8ccaf21dd7890254bab7ca38e04b426a39b8087805b7953bbef44c8f"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.013260117492394474,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "mae": 0.569133621926979,
+          "rmse": 0.7190171219723198,
+          "r2": 0.9667190513485608,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        },
+        "TSTR": {
+          "mae": 2.477217396605425,
+          "rmse": 3.0818290082983726,
+          "r2": 0.3885875050905837,
+          "r2_status": "COMPLETED",
+          "r2_reason": null
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "R\u00b2 drop (0.5781) exceeds policy tolerance 0.2."
+      ],
+      "runtime_seconds": 0.3941
+    },
+    {
+      "dataset": "mixed_binary_classification",
+      "dataset_sha256": "8b53df08b054ebc33c8978757ee1f1755c6336ebbc7a66fcc874304ff2f9dc9d",
+      "row_count": 200,
+      "column_count": 4,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "b246c8b08867742a244e3aa46251b2c1d5bf3f03772d70615f9cbf7ab48119ce",
+        "holdout_indices_sha256": "25cd72cedf4b500dd1dec1c315bcfd1a661250cb37aa167bf41f4c09e78f5edc"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.007991701803146135,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.62,
+          "precision_weighted": 0.625,
+          "recall_weighted": 0.62,
+          "f1_weighted": 0.6161616161616161,
+          "confusion_matrix": [
+            [
+              13,
+              12
+            ],
+            [
+              7,
+              18
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.6,
+          "precision_weighted": 0.6,
+          "recall_weighted": 0.6,
+          "f1_weighted": 0.6,
+          "confusion_matrix": [
+            [
+              15,
+              10
+            ],
+            [
+              10,
+              15
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.7216,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.62,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.7760373826533964,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.6355898909546887,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.3603
+    },
+    {
+      "dataset": "mixed_binary_classification",
+      "dataset_sha256": "8b53df08b054ebc33c8978757ee1f1755c6336ebbc7a66fcc874304ff2f9dc9d",
+      "row_count": 200,
+      "column_count": 4,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "a00bb084ace562e7019f1a4e22af1f21e33b7002466e236bc850c1bcff7991e8",
+        "holdout_indices_sha256": "66bbbda768cf3f9843120f437bdaa91023ace1bf4dbaa867eecbe3cc1decc1fb"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.008313670960437568,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.62,
+          "precision_weighted": 0.6378676470588236,
+          "recall_weighted": 0.62,
+          "f1_weighted": 0.6072757337742868,
+          "confusion_matrix": [
+            [
+              11,
+              14
+            ],
+            [
+              5,
+              20
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.6,
+          "precision_weighted": 0.6006441223832528,
+          "recall_weighted": 0.6,
+          "f1_weighted": 0.5993589743589743,
+          "confusion_matrix": [
+            [
+              14,
+              11
+            ],
+            [
+              9,
+              16
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.7071999999999999,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5824,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.712243286048255,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5520842082888799,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2667
+    },
+    {
+      "dataset": "mixed_binary_classification",
+      "dataset_sha256": "8b53df08b054ebc33c8978757ee1f1755c6336ebbc7a66fcc874304ff2f9dc9d",
+      "row_count": 200,
+      "column_count": 4,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "b246c8b08867742a244e3aa46251b2c1d5bf3f03772d70615f9cbf7ab48119ce",
+        "holdout_indices_sha256": "25cd72cedf4b500dd1dec1c315bcfd1a661250cb37aa167bf41f4c09e78f5edc"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.010239586437519977,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.62,
+          "precision_weighted": 0.625,
+          "recall_weighted": 0.62,
+          "f1_weighted": 0.6161616161616161,
+          "confusion_matrix": [
+            [
+              13,
+              12
+            ],
+            [
+              7,
+              18
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.48,
+          "precision_weighted": 0.4777183600713012,
+          "recall_weighted": 0.48,
+          "f1_weighted": 0.46633825944170765,
+          "confusion_matrix": [
+            [
+              16,
+              9
+            ],
+            [
+              17,
+              8
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.7216,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.41519999999999996,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.7760373826533964,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5145552867689605,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.5451
+    },
+    {
+      "dataset": "mixed_binary_classification",
+      "dataset_sha256": "8b53df08b054ebc33c8978757ee1f1755c6336ebbc7a66fcc874304ff2f9dc9d",
+      "row_count": 200,
+      "column_count": 4,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "a00bb084ace562e7019f1a4e22af1f21e33b7002466e236bc850c1bcff7991e8",
+        "holdout_indices_sha256": "66bbbda768cf3f9843120f437bdaa91023ace1bf4dbaa867eecbe3cc1decc1fb"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.009781565004760054,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.62,
+          "precision_weighted": 0.6378676470588236,
+          "recall_weighted": 0.62,
+          "f1_weighted": 0.6072757337742868,
+          "confusion_matrix": [
+            [
+              11,
+              14
+            ],
+            [
+              5,
+              20
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.64,
+          "precision_weighted": 0.64,
+          "recall_weighted": 0.64,
+          "f1_weighted": 0.64,
+          "confusion_matrix": [
+            [
+              16,
+              9
+            ],
+            [
+              9,
+              16
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.7071999999999999,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.6624,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.712243286048255,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.6448147707368241,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.5047
+    },
+    {
+      "dataset": "mixed_binary_classification",
+      "dataset_sha256": "8b53df08b054ebc33c8978757ee1f1755c6336ebbc7a66fcc874304ff2f9dc9d",
+      "row_count": 200,
+      "column_count": 4,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "b246c8b08867742a244e3aa46251b2c1d5bf3f03772d70615f9cbf7ab48119ce",
+        "holdout_indices_sha256": "25cd72cedf4b500dd1dec1c315bcfd1a661250cb37aa167bf41f4c09e78f5edc"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.00584368618880144,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.62,
+          "precision_weighted": 0.625,
+          "recall_weighted": 0.62,
+          "f1_weighted": 0.6161616161616161,
+          "confusion_matrix": [
+            [
+              13,
+              12
+            ],
+            [
+              7,
+              18
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.42,
+          "precision_weighted": 0.3106060606060606,
+          "recall_weighted": 0.42,
+          "f1_weighted": 0.3221131369798972,
+          "confusion_matrix": [
+            [
+              20,
+              5
+            ],
+            [
+              24,
+              1
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.7216,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.4304,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.7760373826533964,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.44609449626906933,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.2940) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.3628
+    },
+    {
+      "dataset": "mixed_binary_classification",
+      "dataset_sha256": "8b53df08b054ebc33c8978757ee1f1755c6336ebbc7a66fcc874304ff2f9dc9d",
+      "row_count": 200,
+      "column_count": 4,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "a00bb084ace562e7019f1a4e22af1f21e33b7002466e236bc850c1bcff7991e8",
+        "holdout_indices_sha256": "66bbbda768cf3f9843120f437bdaa91023ace1bf4dbaa867eecbe3cc1decc1fb"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.004582291574926179,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.62,
+          "precision_weighted": 0.6378676470588236,
+          "recall_weighted": 0.62,
+          "f1_weighted": 0.6072757337742868,
+          "confusion_matrix": [
+            [
+              11,
+              14
+            ],
+            [
+              5,
+              20
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.5,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.4981934965877158,
+          "confusion_matrix": [
+            [
+              14,
+              11
+            ],
+            [
+              14,
+              11
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.7071999999999999,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5096,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.712243286048255,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5053541051766495,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.3384
+    },
+    {
+      "dataset": "multiclass_classification",
+      "dataset_sha256": "84180d8be0aa6297466ad30242a4d7464abb8db40eabd5e588ed5092c9fbf4f6",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "a96100656466b1eb5ffbaf58169c4da8a9c465837563486c36b2266f3440d203",
+        "holdout_indices_sha256": "27f8329cc01bcbb61afc9fd893ef745f02fba0e298aecadd93f83334099e8be2"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.004016675958946331,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9,
+          "precision_weighted": 0.9013939393939394,
+          "recall_weighted": 0.9,
+          "f1_weighted": 0.9001950487621906,
+          "confusion_matrix": [
+            [
+              19,
+              1,
+              1
+            ],
+            [
+              2,
+              14,
+              0
+            ],
+            [
+              1,
+              0,
+              12
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.72,
+          "precision_weighted": 0.72,
+          "recall_weighted": 0.72,
+          "f1_weighted": 0.72,
+          "confusion_matrix": [
+            [
+              14,
+              6,
+              1
+            ],
+            [
+              6,
+              10,
+              0
+            ],
+            [
+              1,
+              0,
+              12
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9632923085357161,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.8388133874239351,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.1802) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.2287
+    },
+    {
+      "dataset": "multiclass_classification",
+      "dataset_sha256": "84180d8be0aa6297466ad30242a4d7464abb8db40eabd5e588ed5092c9fbf4f6",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "8052efd9cb5ca1d0b0d7e98cd6eed9d772f8c295dbcc9cd2764b3fdeeb6cfd96",
+        "holdout_indices_sha256": "0d389968d8a1caa080c7f888ec88be29be2a7f331a23563375fac5b0daa6eab4"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.005039338869156886,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9,
+          "precision_weighted": 0.9043529411764706,
+          "recall_weighted": 0.9,
+          "f1_weighted": 0.8984915084915085,
+          "confusion_matrix": [
+            [
+              17,
+              2,
+              2
+            ],
+            [
+              1,
+              15,
+              0
+            ],
+            [
+              0,
+              0,
+              13
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.38,
+          "precision_weighted": 0.33943529411764706,
+          "recall_weighted": 0.38,
+          "f1_weighted": 0.3582872200263505,
+          "confusion_matrix": [
+            [
+              9,
+              6,
+              6
+            ],
+            [
+              4,
+              10,
+              2
+            ],
+            [
+              12,
+              1,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9575796283098515,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5172550846993037,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.5402) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.2157
+    },
+    {
+      "dataset": "multiclass_classification",
+      "dataset_sha256": "84180d8be0aa6297466ad30242a4d7464abb8db40eabd5e588ed5092c9fbf4f6",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "a96100656466b1eb5ffbaf58169c4da8a9c465837563486c36b2266f3440d203",
+        "holdout_indices_sha256": "27f8329cc01bcbb61afc9fd893ef745f02fba0e298aecadd93f83334099e8be2"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.006894623710309684,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9,
+          "precision_weighted": 0.9013939393939394,
+          "recall_weighted": 0.9,
+          "f1_weighted": 0.9001950487621906,
+          "confusion_matrix": [
+            [
+              19,
+              1,
+              1
+            ],
+            [
+              2,
+              14,
+              0
+            ],
+            [
+              1,
+              0,
+              12
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.34,
+          "precision_weighted": 0.3494731934731935,
+          "recall_weighted": 0.34,
+          "f1_weighted": 0.33248251558687997,
+          "confusion_matrix": [
+            [
+              4,
+              5,
+              12
+            ],
+            [
+              5,
+              7,
+              4
+            ],
+            [
+              4,
+              3,
+              6
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9632923085357161,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.46974562798092206,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.5677) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.4655
+    },
+    {
+      "dataset": "multiclass_classification",
+      "dataset_sha256": "84180d8be0aa6297466ad30242a4d7464abb8db40eabd5e588ed5092c9fbf4f6",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "8052efd9cb5ca1d0b0d7e98cd6eed9d772f8c295dbcc9cd2764b3fdeeb6cfd96",
+        "holdout_indices_sha256": "0d389968d8a1caa080c7f888ec88be29be2a7f331a23563375fac5b0daa6eab4"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.007445383890497639,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9,
+          "precision_weighted": 0.9043529411764706,
+          "recall_weighted": 0.9,
+          "f1_weighted": 0.8984915084915085,
+          "confusion_matrix": [
+            [
+              17,
+              2,
+              2
+            ],
+            [
+              1,
+              15,
+              0
+            ],
+            [
+              0,
+              0,
+              13
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.2,
+          "precision_weighted": 0.3661842105263158,
+          "recall_weighted": 0.2,
+          "f1_weighted": 0.22873359073359076,
+          "confusion_matrix": [
+            [
+              5,
+              9,
+              7
+            ],
+            [
+              0,
+              2,
+              14
+            ],
+            [
+              2,
+              8,
+              3
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9575796283098515,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.5127051696727153,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.6698) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.4778
+    },
+    {
+      "dataset": "multiclass_classification",
+      "dataset_sha256": "84180d8be0aa6297466ad30242a4d7464abb8db40eabd5e588ed5092c9fbf4f6",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "a96100656466b1eb5ffbaf58169c4da8a9c465837563486c36b2266f3440d203",
+        "holdout_indices_sha256": "27f8329cc01bcbb61afc9fd893ef745f02fba0e298aecadd93f83334099e8be2"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.004544499972035798,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9,
+          "precision_weighted": 0.9013939393939394,
+          "recall_weighted": 0.9,
+          "f1_weighted": 0.9001950487621906,
+          "confusion_matrix": [
+            [
+              19,
+              1,
+              1
+            ],
+            [
+              2,
+              14,
+              0
+            ],
+            [
+              1,
+              0,
+              12
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.42,
+          "precision_weighted": 0.1764,
+          "recall_weighted": 0.42,
+          "f1_weighted": 0.24845070422535212,
+          "confusion_matrix": [
+            [
+              21,
+              0,
+              0
+            ],
+            [
+              16,
+              0,
+              0
+            ],
+            [
+              13,
+              0,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9632923085357161,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain the full real class set needed for comparable probabilities."
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.6517) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.3132
+    },
+    {
+      "dataset": "multiclass_classification",
+      "dataset_sha256": "84180d8be0aa6297466ad30242a4d7464abb8db40eabd5e588ed5092c9fbf4f6",
+      "row_count": 200,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 150,
+        "validation_rows": 0,
+        "holdout_rows": 50,
+        "train_indices_sha256": "8052efd9cb5ca1d0b0d7e98cd6eed9d772f8c295dbcc9cd2764b3fdeeb6cfd96",
+        "holdout_indices_sha256": "0d389968d8a1caa080c7f888ec88be29be2a7f331a23563375fac5b0daa6eab4"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 150
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.005012806405673252,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9,
+          "precision_weighted": 0.9043529411764706,
+          "recall_weighted": 0.9,
+          "f1_weighted": 0.8984915084915085,
+          "confusion_matrix": [
+            [
+              17,
+              2,
+              2
+            ],
+            [
+              1,
+              15,
+              0
+            ],
+            [
+              0,
+              0,
+              13
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.42,
+          "precision_weighted": 0.1764,
+          "recall_weighted": 0.42,
+          "f1_weighted": 0.24845070422535212,
+          "confusion_matrix": [
+            [
+              21,
+              0,
+              0
+            ],
+            [
+              16,
+              0,
+              0
+            ],
+            [
+              13,
+              0,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9575796283098515,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain the full real class set needed for comparable probabilities."
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "PR-AUC is computed for binary classification only."
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.6500) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.3463
+    },
+    {
+      "dataset": "imbalanced_binary",
+      "dataset_sha256": "c8e550437e94233fd7f6c886202bec8b5bb5be5664558b29956261076c1ec2c0",
+      "row_count": 220,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 165,
+        "validation_rows": 0,
+        "holdout_rows": 55,
+        "train_indices_sha256": "bb5ade21aef7995baa5dc73a4bc94426d75447ff312b36a779087853afd7c396",
+        "holdout_indices_sha256": "031e322281de290ad99c06fcc1a51baf51f1ccf5504c0f1d31f24b5857fb41c3"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.006060606060606061,
+      "nn_distance_p05": 3.363925031739904e-05,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9636363636363636,
+          "precision_weighted": 0.9636363636363636,
+          "recall_weighted": 0.9636363636363636,
+          "f1_weighted": 0.9636363636363636,
+          "confusion_matrix": [
+            [
+              50,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.8727272727272727,
+          "precision_weighted": 0.855944055944056,
+          "recall_weighted": 0.8727272727272727,
+          "f1_weighted": 0.8642541924095323,
+          "confusion_matrix": [
+            [
+              48,
+              3
+            ],
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.8676470588235293,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.7009803921568628,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.7681818181818182,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.17532467532467533,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2249
+    },
+    {
+      "dataset": "imbalanced_binary",
+      "dataset_sha256": "c8e550437e94233fd7f6c886202bec8b5bb5be5664558b29956261076c1ec2c0",
+      "row_count": 220,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 165,
+        "validation_rows": 0,
+        "holdout_rows": 55,
+        "train_indices_sha256": "4aecc7f2a365e3bd86a19f4932be9fa59dbc95def0c35bd13d0bf4a124d08992",
+        "holdout_indices_sha256": "452d312380ad238a3db94b4270bbea3d13ecbbdf6778a606dc591870ca1b8f1e"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.006060606060606061,
+      "nn_distance_p05": 7.942139059661676e-05,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9636363636363636,
+          "precision_weighted": 0.9636363636363636,
+          "recall_weighted": 0.9636363636363636,
+          "f1_weighted": 0.9636363636363636,
+          "confusion_matrix": [
+            [
+              50,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.8545454545454545,
+          "precision_weighted": 0.8545454545454545,
+          "recall_weighted": 0.8545454545454545,
+          "f1_weighted": 0.8545454545454545,
+          "confusion_matrix": [
+            [
+              47,
+              4
+            ],
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9901960784313726,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.8627450980392157,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.9166666666666666,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.29734848484848486,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2316
+    },
+    {
+      "dataset": "imbalanced_binary",
+      "dataset_sha256": "c8e550437e94233fd7f6c886202bec8b5bb5be5664558b29956261076c1ec2c0",
+      "row_count": 220,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 165,
+        "validation_rows": 0,
+        "holdout_rows": 55,
+        "train_indices_sha256": "bb5ade21aef7995baa5dc73a4bc94426d75447ff312b36a779087853afd7c396",
+        "holdout_indices_sha256": "031e322281de290ad99c06fcc1a51baf51f1ccf5504c0f1d31f24b5857fb41c3"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 4,
+        "batch_size": 164
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.024242424242424242,
+      "nn_distance_p05": 0.0003811143334751202,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9636363636363636,
+          "precision_weighted": 0.9636363636363636,
+          "recall_weighted": 0.9636363636363636,
+          "f1_weighted": 0.9636363636363636,
+          "confusion_matrix": [
+            [
+              50,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.7090909090909091,
+          "precision_weighted": 0.8646183085207476,
+          "recall_weighted": 0.7090909090909091,
+          "f1_weighted": 0.774088713219148,
+          "confusion_matrix": [
+            [
+              38,
+              13
+            ],
+            [
+              3,
+              1
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.8676470588235293,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.42401960784313725,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.7681818181818182,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.10506003430531732,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.1895) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.4201
+    },
+    {
+      "dataset": "imbalanced_binary",
+      "dataset_sha256": "c8e550437e94233fd7f6c886202bec8b5bb5be5664558b29956261076c1ec2c0",
+      "row_count": 220,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 165,
+        "validation_rows": 0,
+        "holdout_rows": 55,
+        "train_indices_sha256": "4aecc7f2a365e3bd86a19f4932be9fa59dbc95def0c35bd13d0bf4a124d08992",
+        "holdout_indices_sha256": "452d312380ad238a3db94b4270bbea3d13ecbbdf6778a606dc591870ca1b8f1e"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 4,
+        "batch_size": 164
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.012121212121212121,
+      "nn_distance_p05": 0.0003091216842029456,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9636363636363636,
+          "precision_weighted": 0.9636363636363636,
+          "recall_weighted": 0.9636363636363636,
+          "f1_weighted": 0.9636363636363636,
+          "confusion_matrix": [
+            [
+              50,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.2545454545454545,
+          "precision_weighted": 0.7552738927738928,
+          "recall_weighted": 0.2545454545454545,
+          "f1_weighted": 0.36321984159540566,
+          "confusion_matrix": [
+            [
+              13,
+              38
+            ],
+            [
+              3,
+              1
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9901960784313726,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.303921568627451,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.9166666666666666,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.29396853146853147,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [
+        "F1 drop (0.6004) exceeds policy tolerance 0.15."
+      ],
+      "runtime_seconds": 0.4307
+    },
+    {
+      "dataset": "imbalanced_binary",
+      "dataset_sha256": "c8e550437e94233fd7f6c886202bec8b5bb5be5664558b29956261076c1ec2c0",
+      "row_count": 220,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 165,
+        "validation_rows": 0,
+        "holdout_rows": 55,
+        "train_indices_sha256": "bb5ade21aef7995baa5dc73a4bc94426d75447ff312b36a779087853afd7c396",
+        "holdout_indices_sha256": "031e322281de290ad99c06fcc1a51baf51f1ccf5504c0f1d31f24b5857fb41c3"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 164
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 3.6742838718484504e-05,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9636363636363636,
+          "precision_weighted": 0.9636363636363636,
+          "recall_weighted": 0.9636363636363636,
+          "f1_weighted": 0.9636363636363636,
+          "confusion_matrix": [
+            [
+              50,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.9272727272727272,
+          "precision_weighted": 0.8598347107438016,
+          "recall_weighted": 0.9272727272727272,
+          "f1_weighted": 0.8922813036020583,
+          "confusion_matrix": [
+            [
+              51,
+              0
+            ],
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.8676470588235293,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain the full real class set needed for comparable probabilities."
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.7681818181818182,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain both binary classes."
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2895
+    },
+    {
+      "dataset": "imbalanced_binary",
+      "dataset_sha256": "c8e550437e94233fd7f6c886202bec8b5bb5be5664558b29956261076c1ec2c0",
+      "row_count": 220,
+      "column_count": 3,
+      "intended_task": "ml_benchmark",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 165,
+        "validation_rows": 0,
+        "holdout_rows": 55,
+        "train_indices_sha256": "4aecc7f2a365e3bd86a19f4932be9fa59dbc95def0c35bd13d0bf4a124d08992",
+        "holdout_indices_sha256": "452d312380ad238a3db94b4270bbea3d13ecbbdf6778a606dc591870ca1b8f1e"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 164
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 6.210413644611699e-05,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.9636363636363636,
+          "precision_weighted": 0.9636363636363636,
+          "recall_weighted": 0.9636363636363636,
+          "f1_weighted": 0.9636363636363636,
+          "confusion_matrix": [
+            [
+              50,
+              1
+            ],
+            [
+              1,
+              3
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.9272727272727272,
+          "precision_weighted": 0.8598347107438016,
+          "recall_weighted": 0.9272727272727272,
+          "f1_weighted": 0.8922813036020583,
+          "confusion_matrix": [
+            [
+              51,
+              0
+            ],
+            [
+              4,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.9901960784313726,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain the full real class set needed for comparable probabilities."
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.9166666666666666,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain both binary classes."
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "ml_development",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.3052
+    },
+    {
+      "dataset": "missing_and_rare_categories",
+      "dataset_sha256": "b1fbe3c5126f191752f6627e16b147c4ca56112d86717b6f249dc36df3379819",
+      "row_count": 160,
+      "column_count": 2,
+      "intended_task": "robustness_test",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 120,
+        "validation_rows": 0,
+        "holdout_rows": 40,
+        "train_indices_sha256": "e3b502826621dda3f021af52c6a94b639232ccc59802734ecd631eb06e7df058",
+        "holdout_indices_sha256": "6d8ffe7f6f5888f82eb798aa074e0d2633ad9486dd70df51f585671490e20f8c"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.18333333333333332,
+      "nn_distance_p05": 0.0,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.1833 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.0499
+    },
+    {
+      "dataset": "missing_and_rare_categories",
+      "dataset_sha256": "b1fbe3c5126f191752f6627e16b147c4ca56112d86717b6f249dc36df3379819",
+      "row_count": 160,
+      "column_count": 2,
+      "intended_task": "robustness_test",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 120,
+        "validation_rows": 0,
+        "holdout_rows": 40,
+        "train_indices_sha256": "e8f759aaa30859a068f5756d6f41048bc9ff053efd0b5c4a7e8f0c05b903bbe4",
+        "holdout_indices_sha256": "fe1c3c98881244fca95d3f7c0371902bd93b1cf8b96996dd2552ecf93673d0e9"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.14166666666666666,
+      "nn_distance_p05": 0.0,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.1417 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.0519
+    },
+    {
+      "dataset": "missing_and_rare_categories",
+      "dataset_sha256": "b1fbe3c5126f191752f6627e16b147c4ca56112d86717b6f249dc36df3379819",
+      "row_count": 160,
+      "column_count": 2,
+      "intended_task": "robustness_test",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 120,
+        "validation_rows": 0,
+        "holdout_rows": 40,
+        "train_indices_sha256": "e3b502826621dda3f021af52c6a94b639232ccc59802734ecd631eb06e7df058",
+        "holdout_indices_sha256": "6d8ffe7f6f5888f82eb798aa074e0d2633ad9486dd70df51f585671490e20f8c"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 120
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.2,
+      "nn_distance_p05": 0.0,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.2000 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.2899
+    },
+    {
+      "dataset": "missing_and_rare_categories",
+      "dataset_sha256": "b1fbe3c5126f191752f6627e16b147c4ca56112d86717b6f249dc36df3379819",
+      "row_count": 160,
+      "column_count": 2,
+      "intended_task": "robustness_test",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 120,
+        "validation_rows": 0,
+        "holdout_rows": 40,
+        "train_indices_sha256": "e8f759aaa30859a068f5756d6f41048bc9ff053efd0b5c4a7e8f0c05b903bbe4",
+        "holdout_indices_sha256": "fe1c3c98881244fca95d3f7c0371902bd93b1cf8b96996dd2552ecf93673d0e9"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 10,
+        "batch_size": 120
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.14166666666666666,
+      "nn_distance_p05": 0.0,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.1417 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.2869
+    },
+    {
+      "dataset": "missing_and_rare_categories",
+      "dataset_sha256": "b1fbe3c5126f191752f6627e16b147c4ca56112d86717b6f249dc36df3379819",
+      "row_count": 160,
+      "column_count": 2,
+      "intended_task": "robustness_test",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 120,
+        "validation_rows": 0,
+        "holdout_rows": 40,
+        "train_indices_sha256": "e3b502826621dda3f021af52c6a94b639232ccc59802734ecd631eb06e7df058",
+        "holdout_indices_sha256": "6d8ffe7f6f5888f82eb798aa074e0d2633ad9486dd70df51f585671490e20f8c"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 120
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.19166666666666668,
+      "nn_distance_p05": 0.0,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.1917 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.1437
+    },
+    {
+      "dataset": "missing_and_rare_categories",
+      "dataset_sha256": "b1fbe3c5126f191752f6627e16b147c4ca56112d86717b6f249dc36df3379819",
+      "row_count": 160,
+      "column_count": 2,
+      "intended_task": "robustness_test",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 120,
+        "validation_rows": 0,
+        "holdout_rows": 40,
+        "train_indices_sha256": "e8f759aaa30859a068f5756d6f41048bc9ff053efd0b5c4a7e8f0c05b903bbe4",
+        "holdout_indices_sha256": "fe1c3c98881244fca95d3f7c0371902bd93b1cf8b96996dd2552ecf93673d0e9"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 120
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.14166666666666666,
+      "nn_distance_p05": 0.0,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.1417 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.1293
+    },
+    {
+      "dataset": "high_cardinality",
+      "dataset_sha256": "0cce12cd530ff2fea8658a9a710e52cac7e5618ea163bb0e932ea50488f8ae2f",
+      "row_count": 150,
+      "column_count": 3,
+      "intended_task": "robustness_test",
+      "qualification_status": "CONDITIONALLY_READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 112,
+        "validation_rows": 0,
+        "holdout_rows": 38,
+        "train_indices_sha256": "846058a39ae91e6dcf21519493d1f14a405335eadcc0fb94ccf31d581ed43d1c",
+        "holdout_indices_sha256": "698dd81846207bb444bf2781bde22ce045a0112247435a668f23ce9d77e4d425"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.33342539769751195,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.099
+    },
+    {
+      "dataset": "high_cardinality",
+      "dataset_sha256": "0cce12cd530ff2fea8658a9a710e52cac7e5618ea163bb0e932ea50488f8ae2f",
+      "row_count": 150,
+      "column_count": 3,
+      "intended_task": "robustness_test",
+      "qualification_status": "CONDITIONALLY_READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 112,
+        "validation_rows": 0,
+        "holdout_rows": 38,
+        "train_indices_sha256": "f8f7072400bcdd5288aeb83070094f5dc24dc2db2f16b8d14c370fe1b3524281",
+        "holdout_indices_sha256": "dba5ec7d7c973069c6667e89614df03ad1c3f12ef9a00fc70b1e4fd832f4d969"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.33345523527549836,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.0902
+    },
+    {
+      "dataset": "high_cardinality",
+      "dataset_sha256": "0cce12cd530ff2fea8658a9a710e52cac7e5618ea163bb0e932ea50488f8ae2f",
+      "row_count": 150,
+      "column_count": 3,
+      "intended_task": "robustness_test",
+      "qualification_status": "CONDITIONALLY_READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 112,
+        "validation_rows": 0,
+        "holdout_rows": 38,
+        "train_indices_sha256": "846058a39ae91e6dcf21519493d1f14a405335eadcc0fb94ccf31d581ed43d1c",
+        "holdout_indices_sha256": "698dd81846207bb444bf2781bde22ce045a0112247435a668f23ce9d77e4d425"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 8,
+        "batch_size": 112
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.3333333333333333,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2929
+    },
+    {
+      "dataset": "high_cardinality",
+      "dataset_sha256": "0cce12cd530ff2fea8658a9a710e52cac7e5618ea163bb0e932ea50488f8ae2f",
+      "row_count": 150,
+      "column_count": 3,
+      "intended_task": "robustness_test",
+      "qualification_status": "CONDITIONALLY_READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 112,
+        "validation_rows": 0,
+        "holdout_rows": 38,
+        "train_indices_sha256": "f8f7072400bcdd5288aeb83070094f5dc24dc2db2f16b8d14c370fe1b3524281",
+        "holdout_indices_sha256": "dba5ec7d7c973069c6667e89614df03ad1c3f12ef9a00fc70b1e4fd832f4d969"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 8,
+        "batch_size": 112
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.3333333333333333,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.6392
+    },
+    {
+      "dataset": "high_cardinality",
+      "dataset_sha256": "0cce12cd530ff2fea8658a9a710e52cac7e5618ea163bb0e932ea50488f8ae2f",
+      "row_count": 150,
+      "column_count": 3,
+      "intended_task": "robustness_test",
+      "qualification_status": "CONDITIONALLY_READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 112,
+        "validation_rows": 0,
+        "holdout_rows": 38,
+        "train_indices_sha256": "846058a39ae91e6dcf21519493d1f14a405335eadcc0fb94ccf31d581ed43d1c",
+        "holdout_indices_sha256": "698dd81846207bb444bf2781bde22ce045a0112247435a668f23ce9d77e4d425"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 112
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.33340568724351366,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.1728
+    },
+    {
+      "dataset": "high_cardinality",
+      "dataset_sha256": "0cce12cd530ff2fea8658a9a710e52cac7e5618ea163bb0e932ea50488f8ae2f",
+      "row_count": 150,
+      "column_count": 3,
+      "intended_task": "robustness_test",
+      "qualification_status": "CONDITIONALLY_READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": false,
+        "split_note": "",
+        "train_rows": 112,
+        "validation_rows": 0,
+        "holdout_rows": 38,
+        "train_indices_sha256": "f8f7072400bcdd5288aeb83070094f5dc24dc2db2f16b8d14c370fe1b3524281",
+        "holdout_indices_sha256": "dba5ec7d7c973069c6667e89614df03ad1c3f12ef9a00fc70b1e4fd832f4d969"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 112
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.33341283311962805,
+      "ml_status": "INCOMPLETE",
+      "ml_metrics": null,
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.1275
+    },
+    {
+      "dataset": "small_dataset",
+      "dataset_sha256": "1e069585776412540a7a0cc37841e853bfdc3033b1c31f431de364e1750a2fd5",
+      "row_count": 24,
+      "column_count": 3,
+      "intended_task": "synthetic_generation",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 18,
+        "validation_rows": 0,
+        "holdout_rows": 6,
+        "train_indices_sha256": "33f1fd95636abdb866bce2f35dd280b08d96d32c2f3cff1bb11b8c96e12e1c23",
+        "holdout_indices_sha256": "71f5b491f90ac78ffd4d79d8d167b73de1edb032ec45da7a88f4add2c2e9913d"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 1.807113623038534e-08,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.5,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.48571428571428577,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.6666666666666666,
+          "precision_weighted": 0.6666666666666666,
+          "recall_weighted": 0.6666666666666666,
+          "f1_weighted": 0.6666666666666666,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.3888888888888889,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.7777777777777778,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.5,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.7555555555555555,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2057
+    },
+    {
+      "dataset": "small_dataset",
+      "dataset_sha256": "1e069585776412540a7a0cc37841e853bfdc3033b1c31f431de364e1750a2fd5",
+      "row_count": 24,
+      "column_count": 3,
+      "intended_task": "synthetic_generation",
+      "qualification_status": "READY",
+      "model": "GaussianCopula",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 18,
+        "validation_rows": 0,
+        "holdout_rows": 6,
+        "train_indices_sha256": "8518541e822d0f1940f0ecd8baca8eeec49060c91da18de4237a6f5bb1235e11",
+        "holdout_indices_sha256": "2b6f89eddc8eb012bac2b5e4248b6d2b65ab0fa5f47f26b6c3554a9edcdf0eaf"
+      },
+      "effective_parameters": {},
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.008405227225975016,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.3333333333333333,
+          "precision_weighted": 0.20000000000000004,
+          "recall_weighted": 0.3333333333333333,
+          "f1_weighted": 0.25,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              0
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.5,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.48571428571428577,
+          "confusion_matrix": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.11111111111111112,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.7777777777777778,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.4444444444444445,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.8666666666666667,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2053
+    },
+    {
+      "dataset": "small_dataset",
+      "dataset_sha256": "1e069585776412540a7a0cc37841e853bfdc3033b1c31f431de364e1750a2fd5",
+      "row_count": 24,
+      "column_count": 3,
+      "intended_task": "synthetic_generation",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 18,
+        "validation_rows": 0,
+        "holdout_rows": 6,
+        "train_indices_sha256": "33f1fd95636abdb866bce2f35dd280b08d96d32c2f3cff1bb11b8c96e12e1c23",
+        "holdout_indices_sha256": "71f5b491f90ac78ffd4d79d8d167b73de1edb032ec45da7a88f4add2c2e9913d"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 9,
+        "batch_size": 18
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.16666666666666666,
+      "nn_distance_p05": 0.0,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.5,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.48571428571428577,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.8333333333333334,
+          "precision_weighted": 0.875,
+          "recall_weighted": 0.8333333333333334,
+          "f1_weighted": 0.8285714285714286,
+          "confusion_matrix": [
+            [
+              3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.3888888888888889,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.8333333333333333,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.5,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.8666666666666667,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.1667 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.3414
+    },
+    {
+      "dataset": "small_dataset",
+      "dataset_sha256": "1e069585776412540a7a0cc37841e853bfdc3033b1c31f431de364e1750a2fd5",
+      "row_count": 24,
+      "column_count": 3,
+      "intended_task": "synthetic_generation",
+      "qualification_status": "READY",
+      "model": "CTGAN",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 18,
+        "validation_rows": 0,
+        "holdout_rows": 6,
+        "train_indices_sha256": "8518541e822d0f1940f0ecd8baca8eeec49060c91da18de4237a6f5bb1235e11",
+        "holdout_indices_sha256": "2b6f89eddc8eb012bac2b5e4248b6d2b65ab0fa5f47f26b6c3554a9edcdf0eaf"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "pac": 9,
+        "batch_size": 18
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.05555555555555555,
+      "nn_distance_p05": 0.0047719397741711,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.3333333333333333,
+          "precision_weighted": 0.20000000000000004,
+          "recall_weighted": 0.3333333333333333,
+          "f1_weighted": 0.25,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              0
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.6666666666666666,
+          "precision_weighted": 0.6666666666666666,
+          "recall_weighted": 0.6666666666666666,
+          "f1_weighted": 0.6666666666666666,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.11111111111111112,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.888888888888889,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.4444444444444445,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": 0.9166666666666665,
+            "status": "COMPLETED",
+            "reason": null
+          }
+        }
+      },
+      "acceptance_status": "REJECTED",
+      "policy_profile": "general",
+      "rejection_reasons": [
+        "Exact-match rate 0.0556 exceeds limit 0.05."
+      ],
+      "runtime_seconds": 0.3165
+    },
+    {
+      "dataset": "small_dataset",
+      "dataset_sha256": "1e069585776412540a7a0cc37841e853bfdc3033b1c31f431de364e1750a2fd5",
+      "row_count": 24,
+      "column_count": 3,
+      "intended_task": "synthetic_generation",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 42,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 42,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 18,
+        "validation_rows": 0,
+        "holdout_rows": 6,
+        "train_indices_sha256": "33f1fd95636abdb866bce2f35dd280b08d96d32c2f3cff1bb11b8c96e12e1c23",
+        "holdout_indices_sha256": "71f5b491f90ac78ffd4d79d8d167b73de1edb032ec45da7a88f4add2c2e9913d"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 18
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.001023317597534719,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.5,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.48571428571428577,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              1
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.25,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.3333333333333333,
+          "confusion_matrix": [
+            [
+              3,
+              0
+            ],
+            [
+              3,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.3888888888888889,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain the full real class set needed for comparable probabilities."
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.5,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain both binary classes."
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2166
+    },
+    {
+      "dataset": "small_dataset",
+      "dataset_sha256": "1e069585776412540a7a0cc37841e853bfdc3033b1c31f431de364e1750a2fd5",
+      "row_count": 24,
+      "column_count": 3,
+      "intended_task": "synthetic_generation",
+      "qualification_status": "READY",
+      "model": "TVAE",
+      "seed": 43,
+      "benchmark_type": "real_sdv_generator",
+      "status": "COMPLETED",
+      "split_metadata": {
+        "split_performed_before_training": true,
+        "split_scheme": "train_holdout",
+        "test_size": 0.25,
+        "validation_size": 0.0,
+        "random_seed": 43,
+        "stratified": true,
+        "split_note": "",
+        "train_rows": 18,
+        "validation_rows": 0,
+        "holdout_rows": 6,
+        "train_indices_sha256": "8518541e822d0f1940f0ecd8baca8eeec49060c91da18de4237a6f5bb1235e11",
+        "holdout_indices_sha256": "2b6f89eddc8eb012bac2b5e4248b6d2b65ab0fa5f47f26b6c3554a9edcdf0eaf"
+      },
+      "effective_parameters": {
+        "epochs": 20,
+        "batch_size": 18
+      },
+      "schema_valid": true,
+      "duplicate_rate_synth": null,
+      "exact_match_rate": 0.0,
+      "nn_distance_p05": 0.0015324874649111108,
+      "ml_status": "COMPLETED",
+      "ml_metrics": {
+        "TRTR": {
+          "accuracy": 0.3333333333333333,
+          "precision_weighted": 0.20000000000000004,
+          "recall_weighted": 0.3333333333333333,
+          "f1_weighted": 0.25,
+          "confusion_matrix": [
+            [
+              2,
+              1
+            ],
+            [
+              3,
+              0
+            ]
+          ]
+        },
+        "TSTR": {
+          "accuracy": 0.5,
+          "precision_weighted": 0.25,
+          "recall_weighted": 0.5,
+          "f1_weighted": 0.3333333333333333,
+          "confusion_matrix": [
+            [
+              3,
+              0
+            ],
+            [
+              3,
+              0
+            ]
+          ]
+        },
+        "roc_auc": {
+          "TRTR": {
+            "value": 0.11111111111111112,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain the full real class set needed for comparable probabilities."
+          }
+        },
+        "pr_auc": {
+          "TRTR": {
+            "value": 0.4444444444444445,
+            "status": "COMPLETED",
+            "reason": null
+          },
+          "TSTR": {
+            "value": null,
+            "status": "UNAVAILABLE",
+            "reason": "The training partition did not contain both binary classes."
+          }
+        }
+      },
+      "acceptance_status": "ACCEPTED",
+      "policy_profile": "general",
+      "rejection_reasons": [],
+      "runtime_seconds": 0.2114
+    }
+  ]
+}

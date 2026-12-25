@@ -74,6 +74,7 @@ test('v2 presentation helpers handle acceptance status, modes, hashes, and chart
   assert.equal(qualityDecisionText('COMPLETED', false, 'REJECTED'), 'Not accepted');
   assert.equal(qualityDecisionText('COMPLETED', null, 'UNDETERMINED'), 'Undetermined');
   assert.equal(evaluationModeLabel('strict_validation'), 'Strict validation (split before training)');
+  assert.equal(evaluationModeLabel('prompt_seed'), 'Prompt seed (LLM-generated reference, pre-split)');
   assert.equal(shortHash('abcdef1234567890', 8), 'abcdef12…');
 
   const corr = buildCorrelationChartData({

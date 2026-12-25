@@ -18,6 +18,7 @@ import {
   evaluationSummary,
   metricText,
   qualityDecisionText,
+  releaseStatusMeta,
   shortHash,
 } from '../../lib/evaluationPresentation.mjs';
 
@@ -75,6 +76,18 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
   const history: JsonRecord[] = Array.isArray(report.iteration_history) ? report.iteration_history : [];
   const warnings: string[] = Array.isArray(report.warnings) ? report.warnings : [];
   const limitations: string[] = Array.isArray(report.limitations) ? report.limitations : [];
+  const intel = report.dataset_intelligence || {};
+  const qual = intel.qualification || {};
+  const prep = report.preparation_manifest || {};
+  const promptConflicts: string[] = Array.isArray(report.prompt_schema_conflicts) ? report.prompt_schema_conflicts : [];
+  const splitMeta = execMeta.split_metadata || {};
+  const releaseMeta = releaseStatusMeta(report.release_status, acceptanceDecision.policy_configured);
+  const isPromptSeed =
+    report.evaluation_mode === 'prompt_seed'
+    || provenance.origin === 'prompt_seed'
+    || ml.reference_source === 'llm_generated_seed';
+  const strictSplitFailed = Boolean(report.strict_split_failed);
+  const mlDiffEntries = Object.entries(ml.metric_differences || {}) as Array<[string, JsonRecord]>;
 
   const corrData = buildCorrelationChartData(statistical);
   const mlData = buildMlComparisonChartData(ml);
@@ -157,6 +170,42 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
             ))}
           </div>
 
+          {/* 4-Stage Lifecycle Strip: never equate generation completion with approval */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.5rem', marginBottom: '0.85rem' }}>
+            {[
+              { label: '1. Generated', value: 'Artifact available', color: 'var(--text-primary)' },
+              { label: '2. Evaluated', value: status || 'UNKNOWN', color: componentStatusColor(status) },
+              { label: '3. Quality Policy', value: qualityDecisionText(status, report.quality_accepted ?? report.passed, acceptanceStatus), color: componentStatusColor(acceptanceStatus) },
+              { label: '4. Release Gate', value: releaseMeta.label, color: releaseMeta.color },
+            ].map((stage) => (
+              <div key={stage.label} style={{ padding: '0.55rem 0.65rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
+                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{stage.label}</div>
+                <div style={{ fontSize: '0.78rem', fontWeight: 600, color: stage.color, marginTop: '0.15rem' }}>{stage.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {strictSplitFailed && (
+            <div style={{ marginBottom: '0.85rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '0.8rem', color: 'var(--error-color)' }}>
+              <strong>Strict validation failed closed:</strong> {report.strict_split_error || 'Pre-training holdout split could not be performed.'} No silent fallback to standard_reference occurred and no leakage-free ML claim is supported.
+            </div>
+          )}
+
+          {isPromptSeed && (
+            <div style={{ marginBottom: '0.85rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '0.8rem', color: 'var(--warning-color)' }}>
+              <strong>LLM-Generated Seed Reference:</strong> This run trained on a synthetic seed created from your prompt — NOT authentic real-world observations. Evaluation reflects consistency with the seed only.
+            </div>
+          )}
+
+          {promptConflicts.length > 0 && (
+            <div style={{ marginBottom: '0.85rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', fontSize: '0.8rem', color: 'var(--warning-color)' }}>
+              <strong>Prompt vs Uploaded Schema Notice:</strong>
+              <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.25rem' }}>
+                {promptConflicts.map((msg, i) => <li key={i}>{msg}</li>)}
+              </ul>
+            </div>
+          )}
+
           {acceptanceDecision.summary && (
             <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
               <strong>Acceptance policy ({acceptanceDecision.policy_profile || 'none'}):</strong> {acceptanceDecision.summary}
@@ -197,9 +246,41 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
               <div><span style={{ color: 'var(--text-muted)' }}>Schema Fingerprint: </span><code>{shortHash(provenance.schema_fingerprint, 16)}</code></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Artifact SHA-256: </span><code>{shortHash(provenance.artifact_sha256 || execMeta.artifact_sha256, 16)}</code></div>
               {provenance.train_rows != null && (
-                <div><span style={{ color: 'var(--text-muted)' }}>Split Sizes: </span><strong>{provenance.train_rows} train / {provenance.holdout_rows} holdout</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Split Sizes: </span><strong>{provenance.train_rows} train{provenance.validation_rows ? ` / ${provenance.validation_rows} val` : ''} / {provenance.holdout_rows} holdout</strong></div>
+              )}
+              {splitMeta.split_scheme && (
+                <div><span style={{ color: 'var(--text-muted)' }}>Split Scheme: </span><strong>{splitMeta.split_scheme} (stratified: {splitMeta.stratified ? 'yes' : 'no'}, seed: {metricText(splitMeta.random_seed)})</strong></div>
+              )}
+              {splitMeta.train_indices_sha256 && (
+                <div><span style={{ color: 'var(--text-muted)' }}>Train Index Hash: </span><code>{shortHash(splitMeta.train_indices_sha256, 12)}</code></div>
+              )}
+              {splitMeta.holdout_indices_sha256 && (
+                <div><span style={{ color: 'var(--text-muted)' }}>Holdout Index Hash: </span><code>{shortHash(splitMeta.holdout_indices_sha256, 12)}</code></div>
               )}
             </div>
+            {(qual.qualification_status || prep.preparation_mode || generator.fallback_reason) && (
+              <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                {qual.qualification_status && (
+                  <div><span style={{ color: 'var(--text-muted)' }}>Dataset Qualification: </span><strong style={{ color: componentStatusColor(qual.qualification_status === 'READY' ? 'COMPLETED' : qual.qualification_status === 'UNSUITABLE' ? 'FAILED' : 'WARNING') }}>{qual.qualification_status}</strong>{Array.isArray(qual.reasons) && qual.reasons.length ? ` — ${qual.reasons.join('; ')}` : ''}</div>
+                )}
+                {prep.preparation_mode && (
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Preparation: </span>
+                    <strong>{prep.preparation_mode}</strong> ({prep.transformation_count || 0} transform(s), fit scope: <code>{prep.fit_scope || 'unknown'}</code>, original {Array.isArray(prep.original_shape) ? `${prep.original_shape[0]}×${prep.original_shape[1]}` : '—'} → prepared {Array.isArray(prep.prepared_shape) ? `${prep.prepared_shape[0]}×${prep.prepared_shape[1]}` : '—'})
+                  </div>
+                )}
+                {Array.isArray(prep.transformations) && prep.transformations.length > 0 && (
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.74rem' }}>
+                    Transforms applied: {prep.transformations.map((t: JsonRecord) => `${t.step_name} (${t.rows_affected} rows / ${t.columns_affected} cols)`).join(' · ')}
+                  </div>
+                )}
+                {generator.fallback_reason && (
+                  <div style={{ color: 'var(--warning-color)' }}>
+                    <strong>Generator fallback reason:</strong> {generator.fallback_reason}
+                  </div>
+                )}
+              </div>
+            )}
           </CardContent>
         </Card>
       )}
@@ -482,16 +563,27 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
           <Card>
             <CardContent style={{ padding: '1.25rem' }}>
               <SectionHeading
-                title="ML Utility (TRTR vs TSTR)"
+                title={isPromptSeed ? 'ML Utility — LLM Seed Evaluation' : 'ML Utility (TRTR vs TSTR)'}
                 status={ml.status}
-                subtitle="Task-dependent utility only; cannot establish universal synthetic data quality."
+                subtitle={
+                  isPromptSeed
+                    ? 'Seed TRTR (Train on Seed, Test on Seed) vs Seed TSTR (Train on Synthetic, Test on Seed).'
+                    : 'Task-dependent utility only; cannot establish universal synthetic data quality.'
+                }
               />
+              {isPromptSeed && (
+                <div style={{ marginBottom: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '0.76rem', color: 'var(--warning-color)' }}>
+                  {ml.provenance_notice || 'This ML Utility evaluation measures predictive pattern preservation against an LLM-generated seed dataset. It does not establish real-world predictive utility or validate the seed against independently collected data.'}
+                </div>
+              )}
               {ml.status === 'COMPLETED' ? (
                 <>
                   <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 0 }}>
                     Target: <strong>{ml.target_column}</strong> ({ml.task}) • Holdout isolated:{' '}
-                    <strong>{ml.holdout_isolated ? 'Yes (strict)' : 'No (standard reference)'}</strong> • Train sizes:{' '}
-                    <strong>{ml.dataset_sizes?.real_training_rows} ref / {ml.dataset_sizes?.synthetic_training_rows} synth</strong>
+                    <strong>{ml.holdout_isolated ? 'Yes (pre-split)' : 'No'}</strong> • Sizes:{' '}
+                    <strong>{ml.train_size ?? ml.dataset_sizes?.real_training_rows} train / {ml.holdout_size ?? ml.dataset_sizes?.real_test_rows} holdout</strong> •
+                    Synth train: <strong>{ml.dataset_sizes?.synthetic_training_rows}</strong> •
+                    Seed: <strong>{metricText(ml.random_seed ?? ml.configuration?.random_seed)}</strong>
                   </p>
                   {mlData.length > 0 && (
                     <div style={{ width: '100%', height: 220, marginBottom: '0.75rem' }}>
@@ -502,10 +594,36 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
                           <YAxis tick={{ fontSize: 11 }} />
                           <Tooltip />
                           <Legend />
-                          <Bar dataKey="reference" name="TRTR (Reference)" fill="#3b82f6" />
-                          <Bar dataKey="synthetic" name="TSTR (Synthetic)" fill="#10b981" />
+                          <Bar dataKey="reference" name={isPromptSeed ? 'Seed TRTR' : 'TRTR (Reference)'} fill="#3b82f6" />
+                          <Bar dataKey="synthetic" name={isPromptSeed ? 'Seed TSTR' : 'TSTR (Synthetic)'} fill="#10b981" />
                         </BarChart>
                       </ResponsiveContainer>
+                    </div>
+                  )}
+                  {mlDiffEntries.length > 0 && (
+                    <div style={{ overflowX: 'auto', marginBottom: '0.5rem' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                            <th style={{ padding: '0.4rem' }}>Metric</th>
+                            <th style={{ padding: '0.4rem' }}>{isPromptSeed ? 'Seed TRTR' : 'TRTR'}</th>
+                            <th style={{ padding: '0.4rem' }}>{isPromptSeed ? 'Seed TSTR' : 'TSTR'}</th>
+                            <th style={{ padding: '0.4rem' }}>Δ (TSTR − TRTR)</th>
+                            <th style={{ padding: '0.4rem' }}>Direction</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {mlDiffEntries.map(([name, diff]) => (
+                            <tr key={name} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                              <td style={{ padding: '0.4rem', fontWeight: 500 }}>{name}</td>
+                              <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.trtr)}</td>
+                              <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.tstr)}</td>
+                              <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.delta_tstr_minus_trtr)}</td>
+                              <td style={{ padding: '0.4rem', color: 'var(--text-secondary)' }}>{diff.direction === 'lower_is_better' ? 'Lower is better' : 'Higher is better'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                   {ml.multi_seed_summary && (
@@ -516,7 +634,8 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
                 </>
               ) : (
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
-                  {ml.errors?.[0]?.message || ml.warnings?.[0] || 'ML utility was not executed for this run.'}
+                  <strong>{ml.status === 'NOT_EVALUATED' ? 'NOT_EVALUATED: ' : ''}</strong>
+                  {ml.reason || ml.errors?.[0]?.message || ml.warnings?.[0] || 'ML utility was not executed for this run.'}
                 </p>
               )}
             </CardContent>

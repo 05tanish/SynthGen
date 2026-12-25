@@ -5,6 +5,16 @@ export function qualityDecisionText(
   acceptanceStatus?: string | null,
 ): string;
 export function evaluationModeLabel(mode?: string | null): string;
+export function releaseStatusMeta(
+  releaseStatus?: string | null,
+  policyConfigured?: boolean | null,
+): {
+  label: string;
+  color: string;
+  bg: string;
+  canAutoDownload: boolean;
+  isBlocked: boolean;
+};
 export function shortHash(value?: string | null, length?: number): string;
 export function componentStatusColor(status?: string | null): string;
 export function buildCorrelationChartData(

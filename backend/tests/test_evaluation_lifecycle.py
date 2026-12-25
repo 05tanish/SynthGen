@@ -97,7 +97,12 @@ def test_api_exposes_generation_and_evaluation_states_separately():
         "evaluation_status": "FAILED",
         "acceptance_status": "UNDETERMINED",
         "evaluation_mode": None,
+        "requested_evaluation_mode": None,
         "quality_accepted": None,
+        "policy_configured": None,
+        "release_status": "NOT_EVALUATED",
+        "eligible_for_release": False,
+        "release_reason": "Evaluation failed; artifact cannot be approved for automatic release.",
         "provenance": None,
     }
 
