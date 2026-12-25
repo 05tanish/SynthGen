@@ -5,7 +5,7 @@ from app.core.logging import logger
 _redis_client = None
 
 
-def get_redis_client() -> redis.Redis:
+def get_redis_client():
     """
     Lazily initialize and return the Redis client.
     Supports both Upstash HTTP REST API and standard Redis protocol.
@@ -21,7 +21,7 @@ def get_redis_client() -> redis.Redis:
                     from upstash_redis import Redis as UpstashRedis
                     _redis_client = UpstashRedis(
                         url=settings.UPSTASH_REDIS_URL,
-                        token=settings.UPSTASH_REDIS_TOKEN if settings.UPSTASH_REDIS_TOKEN else None
+                        token=settings.UPSTASH_REDIS_TOKEN if settings.UPSTASH_REDIS_TOKEN else None,
                     )
                     logger.info("Redis client initialized with Upstash HTTP REST API")
                 except ImportError:
@@ -45,9 +45,14 @@ def get_redis_client() -> redis.Redis:
     return _redis_client
 
 
+def is_redis_configured() -> bool:
+    """Return True when a Redis URL is configured in environment."""
+    return bool(settings.UPSTASH_REDIS_URL.startswith(("https://", "redis://", "rediss://")))
+
+
 class _NoOpRedis:
     """Stub Redis client used when no Redis URL is configured.
-    All operations silently succeed/return None so the app keeps running."""
+    All operations silently succeed/return empty values so the app keeps running."""
 
     def ping(self):
         raise ConnectionError("Redis is not configured")
@@ -66,3 +71,27 @@ class _NoOpRedis:
 
     def exists(self, *a, **kw):
         return 0
+
+    def incr(self, *a, **kw):
+        raise ConnectionError("Redis is not configured")
+
+    def expire(self, *a, **kw):
+        return False
+
+    def rpush(self, *a, **kw):
+        return 0
+
+    def lpop(self, *a, **kw):
+        return None
+
+    def llen(self, *a, **kw):
+        return 0
+
+    def keys(self, *a, **kw):
+        return []
+
+    def dbsize(self):
+        return 0
+
+    def info(self, *a, **kw):
+        return {}

@@ -52,7 +52,13 @@ def _db_update_job_status(job_id: int, **kwargs) -> bool:
             setattr(job, key, value)
         job.updated_at = datetime.now(timezone.utc)
         db.commit()
+        dataset_id = job.dataset_id
         logger.info(f"[DB] Job {job_id} updated: {list(kwargs.keys())}")
+        try:
+            from app.cache.cache_service import CacheService
+            CacheService.invalidate_job_status(job_id, dataset_id=dataset_id)
+        except Exception:
+            pass
         return True
     except Exception as e:
         db.rollback()
@@ -63,7 +69,12 @@ def _db_update_job_status(job_id: int, **kwargs) -> bool:
 
 
 def _is_job_cancelled(job_id: int) -> bool:
-    """Check whether the user requested cancellation since the job started."""
+    """Check Redis cancel flag first to avoid unnecessary DB hits during runs."""
+    from app.cache.job_queue import is_job_cancelled_cached
+
+    cached = is_job_cancelled_cached(job_id)
+    if cached is not None:
+        return cached
     db = SessionLocal()
     try:
         job = db.query(Job).filter(Job.id == job_id).first()
@@ -127,9 +138,12 @@ def _reset_stale_running_jobs():
         else:
             logger.info("[STARTUP] No stale RUNNING jobs found.")
 
-        pending = db.query(Job).filter(Job.status == JobStatus.PENDING).all()
+        pending = db.query(Job).filter(Job.status == JobStatus.PENDING).order_by(Job.created_at).all()
         if pending:
-            logger.info(f"[STARTUP] {len(pending)} PENDING jobs waiting: {[j.id for j in pending]}")
+            from app.cache.job_queue import enqueue_job
+            logger.info(f"[STARTUP] Re-enqueuing {len(pending)} orphaned PENDING jobs into Redis: {[j.id for j in pending]}")
+            for job in pending:
+                enqueue_job(job.id)
     except Exception as e:
         db.rollback()
         logger.error(f"[STARTUP] Failed to reset stale jobs: {e}", exc_info=True)

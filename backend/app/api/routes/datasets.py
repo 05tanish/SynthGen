@@ -188,10 +188,11 @@ async def upload_dataset(
         db.commit()
         db.refresh(db_dataset)
         
-        # Cache profile and relationships for faster access
+        # Cache profile and relationships & invalidate user's dataset list cache
         from app.cache.cache_service import CacheService
         CacheService.set_dataset_profile(db_dataset.id, profile)
         CacheService.set_dataset_relationships(db_dataset.id, relationships)
+        CacheService.invalidate_user_datasets(current_user.id)
         
         return db_dataset
 
@@ -392,9 +393,13 @@ async def generate_from_prompt(
             db.add(job)
             db.commit()
             db.refresh(job)
-            
-            # Job is PENDING — polling worker thread will pick it up within 5 seconds
-            logger.info(f"Generation job {job.id} queued — worker will execute it")
+
+            from app.cache.cache_service import CacheService
+            from app.cache.job_queue import enqueue_job
+            CacheService.invalidate_user_datasets(current_user.id)
+            CacheService.invalidate_job_status(job.id, dataset_id=db_dataset.id)
+            enqueue_job(job.id)
+            logger.info(f"Generation job {job.id} pushed to Redis queue — worker woken immediately")
             
             logger.info(f"Generation job started successfully. Job ID: {job.id}, Dataset ID: {db_dataset.id}")
             return {"message": "Generation job started", "job_id": job.id, "dataset_id": db_dataset.id}
@@ -553,30 +558,39 @@ async def import_benchmark_dataset(
     from app.cache.cache_service import CacheService
     CacheService.set_dataset_profile(db_dataset.id, profile)
     CacheService.set_dataset_relationships(db_dataset.id, relationships)
+    CacheService.invalidate_user_datasets(current_user.id)
     return db_dataset
 
 
 @router.get("/", response_model=List[DatasetResponse])
 async def get_datasets(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
-    Get all datasets for the authenticated user.
+    Get all datasets for the authenticated user (Redis-cached for 60s).
     Supports pagination with skip and limit parameters.
     """
     try:
+        from app.cache.cache_service import CacheService
+        cached_list = CacheService.get_datasets_list(current_user.id, skip, limit)
+        if cached_list is not None:
+            return cached_list
+
         logger.info(f"Fetching datasets for user {current_user.id}")
         datasets = db.query(Dataset).filter(Dataset.user_id == current_user.id).order_by(Dataset.created_at.desc()).offset(skip).limit(limit).all()
         logger.info(f"Found {len(datasets)} datasets for user {current_user.id}")
         
-        # Convert to response format explicitly to catch any serialization issues
         result = []
         for dataset in datasets:
             try:
                 result.append(DatasetResponse.model_validate(dataset))
             except Exception as e:
                 logger.error(f"Failed to serialize dataset {dataset.id}: {e}")
-                # Skip this dataset but continue with others
                 continue
         
+        CacheService.set_datasets_list(
+            current_user.id, skip, limit,
+            [item.model_dump(mode="json") for item in result],
+            ttl_seconds=60,
+        )
         return result
     except Exception as e:
         logger.error(f"Error fetching datasets for user {current_user.id}: {e}", exc_info=True)
@@ -784,6 +798,8 @@ async def prepare_dataset_version(
     db.add(new_ds)
     db.commit()
     db.refresh(new_ds)
+    from app.cache.cache_service import CacheService
+    CacheService.invalidate_user_datasets(current_user.id)
     return {
         "dry_run": False,
         "original_dataset_id": dataset.id,
@@ -794,21 +810,31 @@ async def prepare_dataset_version(
 
 @router.get("/{dataset_id}/profile")
 def get_dataset_profile(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.cache.cache_service import CacheService
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    cached = CacheService.get_dataset_profile(dataset_id)
+    if cached is not None:
+        return cached
     if not dataset.profile_json:
         raise HTTPException(status_code=404, detail="Profile not generated yet")
+    CacheService.set_dataset_profile(dataset_id, dataset.profile_json)
     return dataset.profile_json
 
 
 @router.get("/{dataset_id}/relationships")
 def get_dataset_relationships(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.cache.cache_service import CacheService
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    cached = CacheService.get_dataset_relationships(dataset_id)
+    if cached is not None:
+        return cached
     if not dataset.relationships_json:
         raise HTTPException(status_code=404, detail="Relationships not analyzed yet")
+    CacheService.set_dataset_relationships(dataset_id, dataset.relationships_json)
     return dataset.relationships_json
 
 
@@ -867,8 +893,13 @@ def generate_synthetic_data(
         db.add(job)
         db.commit()
         db.refresh(job)
+
+        from app.cache.cache_service import CacheService
+        from app.cache.job_queue import enqueue_job
+        CacheService.invalidate_job_status(job.id, dataset_id=dataset.id)
+        enqueue_job(job.id)
         
-        logger.info(f"✓ Job {job.id} created with PENDING status — worker will pick it up")
+        logger.info(f"✓ Job {job.id} created & pushed to Redis queue — worker woken immediately")
         logger.info("=" * 80)
 
         return {"message": "Generation job started", "job_id": job.id, "reference_dataset_id": dataset.id}
@@ -957,9 +988,10 @@ def delete_dataset(dataset_id: int, db: Session = Depends(get_db), current_user:
     db.delete(dataset)
     db.commit()
     
-    # Invalidate cache for this dataset
+    # Invalidate cache for this dataset and user list
     from app.cache.cache_service import CacheService
     CacheService.invalidate_dataset(dataset.id)
+    CacheService.invalidate_user_datasets(current_user.id)
     
     logger.info(f"Successfully deleted dataset {dataset.id} and all associated resources")
     
