@@ -413,3 +413,27 @@ def test_user_isolation_blocks_other_user_downloading_job():
         assert resp.status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_robustness_evaluator_does_not_penalize_fresh_synthetic_identifier_ids():
+    """Regression test found by live SDV benchmark: unique ID columns generating new IDs are not violations."""
+    from app.tools.robustness_evaluator import evaluate_robustness_constraints
+
+    ref = pd.DataFrame({
+        "user_code": [f"U{i:04d}" for i in range(20)],
+        "tier": ["free", "pro"] * 10,
+    })
+    synth = pd.DataFrame({
+        "user_code": [f"SYN_{i:04d}" for i in range(20)],
+        "tier": ["free", "pro"] * 10,
+    })
+    result = evaluate_robustness_constraints(ref, synth)
+    assert result["status"] == "COMPLETED"
+    assert result["metrics"]["overall_violation_rate"] == 0.0
+    assert any("user_code" in w for w in result["warnings"])
+
+    # Explicit allowed_values must STILL be enforced strictly even on unique columns.
+    strict_result = evaluate_robustness_constraints(
+        ref, synth, constraints={"user_code": {"allowed_values": [f"U{i:04d}" for i in range(20)]}}
+    )
+    assert strict_result["metrics"]["total_violations"] == 20

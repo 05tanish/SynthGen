@@ -256,6 +256,7 @@ def run_benchmarks(models: List[str], seeds: List[int], output_dir: Path) -> Dic
                     record["ml_metrics"] = ml_res.get("metrics") if ml_res.get("status") == "COMPLETED" else None
                     record["acceptance_status"] = decision.status.value
                     record["policy_profile"] = policy
+                    record["rejection_reasons"] = list(decision.reasons)
                 except Exception as exc:
                     record["status"] = "FAILED_MODEL_RUN"
                     record["error"] = f"{type(exc).__name__}: {exc}"
