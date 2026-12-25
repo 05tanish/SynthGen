@@ -596,6 +596,202 @@ def get_dataset(dataset_id: int, db: Session = Depends(get_db), current_user: Us
     return dataset
 
 
+class PrepareDatasetRequest(BaseModel):
+    dry_run: bool = False
+    rename_duplicate_columns: bool = True
+    normalize_whitespace_case: bool = False
+    parse_datetime_strings: bool = False
+    convert_numeric_strings: bool = False
+    invalid_numeric_strategy: str = "keep"
+    missing_strategy: str = "keep"
+    duplicate_strategy: str = "keep"
+    exclude_columns: List[str] = Field(default_factory=list)
+    cap_outliers_iqr: bool = False
+    name_suffix: str = Field(default=" (prepared)", max_length=64)
+
+
+def _load_dataset_frame(dataset: Dataset):
+    """Load an isolated read-only copy of a dataset's reference file."""
+    source_ref = dataset.source_filename
+    if not source_ref:
+        raise HTTPException(status_code=422, detail="Dataset source file is missing.")
+    if source_ref.startswith("http"):
+        ext = os.path.splitext(source_ref.split("?")[0])[-1] or ".csv"
+        tmp_path = cloud_storage.download_to_temp(source_ref, suffix=ext)
+        try:
+            return load_from_file(tmp_path).dataframe
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+    from app.tools.provenance import safe_resolve_local_source_path, ProvenanceValidationError
+    try:
+        safe_path = safe_resolve_local_source_path(source_ref)
+    except ProvenanceValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not os.path.exists(safe_path):
+        raise HTTPException(status_code=404, detail="Dataset file not found in storage.")
+    return load_from_file(safe_path).dataframe
+
+
+@router.get("/{dataset_id}/intelligence")
+def get_dataset_intelligence(
+    dataset_id: int,
+    intended_task: str = "synthetic_generation",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Profile, qualify, and assess generator compatibility without modifying the original dataset."""
+    dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    schema_data = dataset.schema_json if isinstance(dataset.schema_json, dict) else {}
+    eval_cfg = schema_data.get("evaluation_config") or {}
+    prov = schema_data.get("provenance") or {}
+    df = _load_dataset_frame(dataset)
+
+    from app.tools.dataset_intelligence import profile_dataset_intelligence
+    from app.tools.generator_compatibility import assess_generator_compatibility
+    from app.tools.dataset_qualifier import qualify_dataset
+
+    intelligence = profile_dataset_intelligence(
+        df,
+        target_column=eval_cfg.get("target_column"),
+        task_type=eval_cfg.get("task_type"),
+    )
+    compatibility = assess_generator_compatibility(intelligence)
+    qualification = qualify_dataset(
+        intelligence,
+        intended_task=intended_task,
+        target_column=eval_cfg.get("target_column"),
+        task_type=eval_cfg.get("task_type"),
+        provenance=prov,
+        generator_compatibility=compatibility,
+    )
+    return {
+        "dataset_id": dataset.id,
+        "dataset_name": dataset.name,
+        "provenance": prov,
+        "profile": intelligence,
+        "qualification": qualification,
+        "generator_compatibility": compatibility,
+    }
+
+
+@router.get("/{dataset_id}/compatibility")
+def get_dataset_compatibility(
+    dataset_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return generator compatibility matrix for a dataset."""
+    result = get_dataset_intelligence(dataset_id=dataset_id, db=db, current_user=current_user)
+    return {
+        "dataset_id": result["dataset_id"],
+        "qualification_status": result["qualification"]["qualification_status"],
+        "generators": result["generator_compatibility"],
+    }
+
+
+@router.post("/{dataset_id}/prepare")
+async def prepare_dataset_version(
+    dataset_id: int,
+    request: PrepareDatasetRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a separate prepared dataset version without ever overwriting the original.
+
+    Set `dry_run=true` to review the transformation manifest before persisting.
+    """
+    dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    from app.tools.data_preparation import PreparationConfig, fit_and_apply_preparation
+
+    df = await run_in_threadpool(_load_dataset_frame, dataset)
+    cfg = PreparationConfig(
+        rename_duplicate_columns=request.rename_duplicate_columns,
+        normalize_whitespace_case=request.normalize_whitespace_case,
+        parse_datetime_strings=request.parse_datetime_strings,
+        convert_numeric_strings=request.convert_numeric_strings,
+        invalid_numeric_strategy=request.invalid_numeric_strategy,
+        missing_strategy=request.missing_strategy,
+        duplicate_strategy=request.duplicate_strategy,
+        exclude_columns=request.exclude_columns,
+        cap_outliers_iqr=request.cap_outliers_iqr,
+    )
+    prepared_df, manifest, _stats = await run_in_threadpool(fit_and_apply_preparation, df, cfg)
+
+    if request.dry_run:
+        return {
+            "dry_run": True,
+            "original_dataset_id": dataset.id,
+            "manifest": manifest,
+        }
+
+    csv_bytes = prepared_df.to_csv(index=False).encode("utf-8")
+    file_id = str(uuid.uuid4())
+    try:
+        storage_ref = await run_in_threadpool(
+            cloud_storage.upload_file, csv_bytes, f"prepared/{dataset.id}/{file_id}", "synthetix"
+        )
+    except Exception as exc:
+        logger.error(f"Failed to upload prepared dataset: {exc}")
+        raise HTTPException(status_code=500, detail="File storage service is temporarily unavailable.")
+
+    orig_schema = dict(dataset.schema_json or {}) if isinstance(dataset.schema_json, dict) else {}
+    orig_prov = dict(orig_schema.get("provenance") or {})
+    new_name = (f"{dataset.name}{request.name_suffix}")[:255]
+    prepared_prov = build_provenance_metadata(
+        frame=prepared_df,
+        dataset_role=orig_prov.get("dataset_role", "reference"),
+        origin=orig_prov.get("origin", "user_upload"),
+        provenance_declaration=orig_prov.get("provenance_declaration", "unknown_provenance"),
+        upload_timestamp=datetime.now(timezone.utc).isoformat(),
+        reference_sha256=compute_bytes_sha256(csv_bytes),
+        extra_fields={
+            "dataset_name": new_name,
+            "dataset_purpose": "prepared_version",
+            "authenticity_status": orig_prov.get("authenticity_status", "user_declared_unverified"),
+            "parent_dataset_id": dataset.id,
+            "preparation_manifest": manifest,
+        },
+    )
+    profile = await run_in_threadpool(profile_dataset, prepared_df)
+    relationships = await run_in_threadpool(analyze_relationships, prepared_df)
+    from app.schemas.dataset import truncate_json_data
+    profile = truncate_json_data(profile, 1000, "Profile")
+    relationships = truncate_json_data(relationships, 1000, "Relationships")
+
+    new_ds = Dataset(
+        name=new_name,
+        source_type="prepared",
+        source_filename=storage_ref,
+        row_count=len(prepared_df),
+        column_count=len(prepared_df.columns),
+        prompt=dataset.prompt,
+        schema_json={
+            "evaluation_config": dict(orig_schema.get("evaluation_config") or {}),
+            "provenance": prepared_prov,
+            "preparation_manifest": manifest,
+        },
+        profile_json=profile,
+        relationships_json=relationships,
+        user_id=current_user.id,
+    )
+    db.add(new_ds)
+    db.commit()
+    db.refresh(new_ds)
+    return {
+        "dry_run": False,
+        "original_dataset_id": dataset.id,
+        "prepared_dataset_id": new_ds.id,
+        "manifest": manifest,
+    }
+
+
 @router.get("/{dataset_id}/profile")
 def get_dataset_profile(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()

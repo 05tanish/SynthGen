@@ -33,6 +33,8 @@ ALLOWED_BENCHMARK_HOSTS = frozenset({
     "archive.ics.uci.edu",
     "api.openml.org",
     "www.openml.org",
+    "openml.org",
+    "api.worldbank.org",
 })
 
 _SAFE_ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]{1,63}$")
@@ -135,9 +137,9 @@ BENCHMARK_REGISTRY: Dict[str, BenchmarkDatasetSpec] = {
         source="OpenML",
         dataset_identifier="openml:37",
         original_url="https://www.openml.org/d/37",
-        download_url="https://www.openml.org/data/get_csv/37/dataset_37_diabetes.arff",
-        file_format="csv",
-        license="CC BY 4.0",
+        download_url="https://openml.org/data/v1/download/37/diabetes.arff",
+        file_format="arff",
+        license="Public",
         citation="OpenML dataset #37 (diabetes). https://www.openml.org/d/37",
         version="1",
         description="Binary classification benchmark for diabetes outcome prediction (8 numeric features).",
@@ -152,9 +154,9 @@ BENCHMARK_REGISTRY: Dict[str, BenchmarkDatasetSpec] = {
         source="OpenML",
         dataset_identifier="openml:31",
         original_url="https://www.openml.org/d/31",
-        download_url="https://www.openml.org/data/get_csv/31/dataset_31_credit-g.arff",
-        file_format="csv",
-        license="CC BY 4.0",
+        download_url="https://openml.org/data/v1/download/31/credit-g.arff",
+        file_format="arff",
+        license="Public",
         citation="OpenML dataset #31 (credit-g). https://www.openml.org/d/31",
         version="1",
         description="Mixed numeric and categorical credit risk classification benchmark (1,000 rows).",
@@ -162,6 +164,66 @@ BENCHMARK_REGISTRY: Dict[str, BenchmarkDatasetSpec] = {
         task_type="classification",
         expected_rows=1000,
         expected_columns=21,
+    ),
+    "uci_car": BenchmarkDatasetSpec(
+        benchmark_id="uci_car",
+        name="UCI Car Evaluation",
+        source="UCI Machine Learning Repository",
+        dataset_identifier="uci:19",
+        original_url="https://archive.ics.uci.edu/dataset/19/car+evaluation",
+        download_url="https://archive.ics.uci.edu/ml/machine-learning-databases/car/car.data",
+        file_format="csv",
+        license="CC BY 4.0",
+        citation="Bohanec, M. (1988). Car Evaluation. UCI Machine Learning Repository. https://doi.org/10.24432/C5JP48",
+        version="1.0",
+        description="Categorical-only imbalanced multiclass classification dataset (6 categorical features, 1,728 rows).",
+        target_column="class",
+        task_type="classification",
+        expected_rows=1728,
+        expected_columns=7,
+        csv_has_header=False,
+        csv_columns=("buying", "maint", "doors", "persons", "lug_boot", "safety", "class"),
+    ),
+    "uci_heart_cleveland": BenchmarkDatasetSpec(
+        benchmark_id="uci_heart_cleveland",
+        name="UCI Heart Disease (Cleveland)",
+        source="UCI Machine Learning Repository",
+        dataset_identifier="uci:45",
+        original_url="https://archive.ics.uci.edu/dataset/45/heart+disease",
+        download_url="https://archive.ics.uci.edu/ml/machine-learning-databases/heart-disease/processed.cleveland.data",
+        file_format="csv",
+        license="CC BY 4.0",
+        citation="Janosi, A. et al. (1989). Heart Disease. UCI Machine Learning Repository. https://doi.org/10.24432/C52P4X",
+        version="1.0",
+        description="Clinical mixed-type dataset containing missing values ('?') for multiclass/binary heart disease evaluation.",
+        target_column="num",
+        task_type="classification",
+        expected_rows=303,
+        expected_columns=14,
+        csv_has_header=False,
+        csv_columns=(
+            "age", "sex", "cp", "trestbps", "chol", "fbs", "restecg",
+            "thalach", "exang", "oldpeak", "slope", "ca", "thal", "num",
+        ),
+        privacy_notes="De-identified historical clinical benchmark; public CC BY 4.0.",
+    ),
+    "worldbank_gdp_per_capita": BenchmarkDatasetSpec(
+        benchmark_id="worldbank_gdp_per_capita",
+        name="World Bank GDP per Capita (Official API)",
+        source="World Bank Open Data",
+        dataset_identifier="worldbank:NY.GDP.PCAP.CD",
+        original_url="https://data.worldbank.org/indicator/NY.GDP.PCAP.CD",
+        download_url="https://api.worldbank.org/v2/country/all/indicator/NY.GDP.PCAP.CD?date=2018:2022&format=json&per_page=2000",
+        file_format="worldbank_json",
+        license="CC BY 4.0",
+        citation="World Bank Open Data. GDP per capita (current US$), indicator NY.GDP.PCAP.CD.",
+        version="2018-2022",
+        description="Country-year macroeconomic indicator table with natural missingness from the official World Bank v2 API.",
+        target_column="value",
+        task_type="regression",
+        expected_rows=1330,
+        expected_columns=6,
+        privacy_notes="Aggregate national macroeconomic statistics; no personal data.",
     ),
 }
 
@@ -281,7 +343,8 @@ def _fetch_bytes_safely(
             raise BenchmarkAcquisitionError("Exceeded maximum allowed redirects during benchmark download.")
         except BenchmarkAcquisitionError as exc:
             last_error = exc
-            if "not in the benchmark allowlist" in str(exc) or "Only HTTPS" in str(exc) or "non-global IP" in str(exc) or "exceeds maximum" in str(exc):
+            msg = str(exc)
+            if any(token in msg for token in ("not in the benchmark allowlist", "Only HTTPS", "non-global IP", "exceeds maximum", "HTTP 40")):
                 raise
         except Exception as exc:
             last_error = exc
@@ -294,17 +357,48 @@ def _fetch_bytes_safely(
 
 
 def _parse_benchmark_bytes(raw: bytes, spec: BenchmarkDatasetSpec) -> pd.DataFrame:
+    import json
+
     if not raw or not raw.strip():
         raise BenchmarkAcquisitionError("Downloaded benchmark payload is empty.")
     try:
-        frame = pd.read_csv(
-            io.BytesIO(raw),
-            sep=spec.csv_sep,
-            header=0 if spec.csv_has_header else None,
-            names=list(spec.csv_columns) if (not spec.csv_has_header and spec.csv_columns) else None,
-            na_values=list(spec.na_values),
-            skipinitialspace=True,
-        )
+        if spec.file_format == "worldbank_json":
+            payload = json.loads(raw.decode("utf-8"))
+            if not isinstance(payload, list) or len(payload) < 2 or not isinstance(payload[1], list):
+                raise ValueError("Unexpected World Bank API JSON envelope.")
+            rows = []
+            for item in payload[1]:
+                if not isinstance(item, dict):
+                    continue
+                country = item.get("country") or {}
+                indicator = item.get("indicator") or {}
+                rows.append({
+                    "country_code": item.get("countryiso3code") or country.get("id"),
+                    "country_name": country.get("value"),
+                    "indicator_id": indicator.get("id"),
+                    "year": int(item["date"]) if str(item.get("date", "")).isdigit() else None,
+                    "value": item.get("value"),
+                    "unit": item.get("unit") or "current US$",
+                })
+            frame = pd.DataFrame(rows)
+        elif spec.file_format == "arff":
+            from scipy.io import arff as scipy_arff
+            records, _meta = scipy_arff.loadarff(io.StringIO(raw.decode("utf-8", errors="replace")))
+            frame = pd.DataFrame(records)
+            for col in frame.columns:
+                if pd.api.types.is_object_dtype(frame[col].dtype):
+                    frame[col] = frame[col].map(
+                        lambda v: v.decode("utf-8") if isinstance(v, (bytes, bytearray)) else v
+                    )
+        else:
+            frame = pd.read_csv(
+                io.BytesIO(raw),
+                sep=spec.csv_sep,
+                header=0 if spec.csv_has_header else None,
+                names=list(spec.csv_columns) if (not spec.csv_has_header and spec.csv_columns) else None,
+                na_values=list(spec.na_values),
+                skipinitialspace=True,
+            )
     except Exception as exc:
         raise BenchmarkAcquisitionError(f"Failed to parse benchmark file: {exc}") from exc
 
