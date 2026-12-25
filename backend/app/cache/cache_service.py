@@ -368,3 +368,157 @@ class CacheService:
         except Exception as e:
             logger.error(f"Error getting cache stats: {e}")
             return {"available": False, "error": str(e)}
+
+    # ========================================================================
+    # Hot-Read Caching (reduces Neon PostgreSQL compute wakeups drastically)
+    # ========================================================================
+
+    @staticmethod
+    def _decode_json(data):
+        if data is None:
+            return None
+        if isinstance(data, bytes):
+            data = data.decode("utf-8")
+        return json.loads(data)
+
+    @staticmethod
+    def get_user_auth(user_id: int) -> Optional[Dict[str, Any]]:
+        redis = CacheService._get_redis()
+        if not redis:
+            return None
+        try:
+            return CacheService._decode_json(redis.get(f"user_auth:{int(user_id)}"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def set_user_auth(user_id: int, user_data: Dict[str, Any], ttl_seconds: int = 300) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            redis.setex(f"user_auth:{int(user_id)}", ttl_seconds, json.dumps(user_data, default=str))
+        except Exception as e:
+            logger.debug(f"Error caching user {user_id}: {e}")
+
+    @staticmethod
+    def invalidate_user_auth(user_id: int) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            redis.delete(f"user_auth:{int(user_id)}")
+        except Exception:
+            pass
+
+    @staticmethod
+    def get_job_status(job_id: int) -> Optional[Dict[str, Any]]:
+        redis = CacheService._get_redis()
+        if not redis:
+            return None
+        try:
+            return CacheService._decode_json(redis.get(f"job_status:{int(job_id)}"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def set_job_status(job_id: int, payload: Dict[str, Any]) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            status = str(payload.get("status", "")).lower()
+            ttl = 3600 if status in {"completed", "failed", "cancelled"} else 15
+            redis.setex(f"job_status:{int(job_id)}", ttl, json.dumps(payload, default=str))
+        except Exception as e:
+            logger.debug(f"Error caching job {job_id}: {e}")
+
+    @staticmethod
+    def invalidate_job_status(job_id: int, dataset_id: Optional[int] = None) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            keys = [f"job_status:{int(job_id)}"]
+            if dataset_id is not None:
+                keys.append(f"job_latest_ds:{int(dataset_id)}")
+            redis.delete(*keys)
+        except Exception:
+            pass
+
+    @staticmethod
+    def get_latest_job_for_dataset(dataset_id: int) -> Optional[Dict[str, Any]]:
+        redis = CacheService._get_redis()
+        if not redis:
+            return None
+        try:
+            return CacheService._decode_json(redis.get(f"job_latest_ds:{int(dataset_id)}"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def set_latest_job_for_dataset(dataset_id: int, payload: Dict[str, Any]) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            status = str(payload.get("status", "")).lower()
+            ttl = 3600 if status in {"completed", "failed", "cancelled"} else 15
+            redis.setex(f"job_latest_ds:{int(dataset_id)}", ttl, json.dumps(payload, default=str))
+        except Exception as e:
+            logger.debug(f"Error caching latest job for dataset {dataset_id}: {e}")
+
+    @staticmethod
+    def get_datasets_list(user_id: int, skip: int, limit: int):
+        redis = CacheService._get_redis()
+        if not redis:
+            return None
+        try:
+            return CacheService._decode_json(redis.get(f"datasets_list:{int(user_id)}:{int(skip)}:{int(limit)}"))
+        except Exception:
+            return None
+
+    @staticmethod
+    def set_datasets_list(user_id: int, skip: int, limit: int, payload, ttl_seconds: int = 60) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            redis.setex(f"datasets_list:{int(user_id)}:{int(skip)}:{int(limit)}", ttl_seconds, json.dumps(payload, default=str))
+        except Exception as e:
+            logger.debug(f"Error caching dataset list for user {user_id}: {e}")
+
+    @staticmethod
+    def invalidate_user_datasets(user_id: int) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            keys = redis.keys(f"datasets_list:{int(user_id)}:*")
+            if keys:
+                redis.delete(*keys)
+        except Exception:
+            pass
+
+    @staticmethod
+    def get_health_db_status() -> Optional[str]:
+        redis = CacheService._get_redis()
+        if not redis:
+            return None
+        try:
+            val = redis.get("health:db_status")
+            if isinstance(val, bytes):
+                return val.decode("utf-8")
+            return val
+        except Exception:
+            return None
+
+    @staticmethod
+    def set_health_db_status(status: str, ttl_seconds: int = 300) -> None:
+        redis = CacheService._get_redis()
+        if not redis:
+            return
+        try:
+            redis.setex("health:db_status", ttl_seconds, status)
+        except Exception:
+            pass

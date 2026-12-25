@@ -9,18 +9,103 @@ export function metricText(value) {
   return String(value);
 }
 
-export function qualityDecisionText(evaluationStatus, accepted) {
+export function qualityDecisionText(evaluationStatus, accepted, acceptanceStatus = null) {
   if (evaluationStatus === 'FAILED') return 'Not evaluated (failed)';
   if (evaluationStatus === 'INCOMPLETE') return 'Incomplete';
+  if (evaluationStatus === 'SKIPPED') return 'Skipped';
   if (evaluationStatus !== 'COMPLETED') return 'Unavailable';
+  if (acceptanceStatus === 'ACCEPTED') return 'Accepted';
+  if (acceptanceStatus === 'REJECTED') return 'Not accepted';
+  if (acceptanceStatus === 'UNDETERMINED') return 'Undetermined';
   if (accepted === null || accepted === undefined) return 'No decision';
   return accepted ? 'Accepted' : 'Not accepted';
 }
 
-// Four compact, raw indicators for the latest report. These are deliberately
-// not combined into a score: the underlying measurements have different units.
+export function evaluationModeLabel(mode) {
+  if (mode === 'strict_validation') return 'Strict validation (split before training)';
+  if (mode === 'standard_reference') return 'Standard reference comparison';
+  return 'Unknown mode';
+}
+
+export function shortHash(value, length = 12) {
+  if (!value || typeof value !== 'string') return 'Unavailable';
+  return value.length > length ? `${value.slice(0, length)}…` : value;
+}
+
+export function componentStatusColor(status) {
+  switch (String(status || '').toUpperCase()) {
+    case 'COMPLETED':
+    case 'PASS':
+    case 'ACCEPTED':
+      return 'var(--success-color)';
+    case 'FAILED':
+    case 'FAIL':
+    case 'REJECTED':
+      return 'var(--error-color)';
+    case 'INCOMPLETE':
+    case 'UNDETERMINED':
+    case 'WARNING':
+      return 'var(--warning-color)';
+    default:
+      return 'var(--text-muted)';
+  }
+}
+
+export function buildCorrelationChartData(statisticalDetails = {}, limit = 8) {
+  const rels = Array.isArray(statisticalDetails.relationships) ? statisticalDetails.relationships : [];
+  return rels
+    .filter((r) => r && r.status === 'COMPLETED' && typeof r.real_value === 'number' && typeof r.synthetic_value === 'number')
+    .sort((a, b) => (b.absolute_difference ?? 0) - (a.absolute_difference ?? 0))
+    .slice(0, limit)
+    .map((r) => ({
+      pair: Array.isArray(r.columns) ? r.columns.join(' vs ') : 'pair',
+      reference: Number(r.real_value.toFixed(4)),
+      synthetic: Number(r.synthetic_value.toFixed(4)),
+      method: r.method,
+      absDiff: Number((r.absolute_difference ?? 0).toFixed(4)),
+    }));
+}
+
+export function buildMlComparisonChartData(mlDetails = {}) {
+  if (mlDetails.status !== 'COMPLETED' || !mlDetails.metrics) return [];
+  const tr = mlDetails.metrics.TRTR || {};
+  const ts = mlDetails.metrics.TSTR || {};
+  if (mlDetails.task === 'classification') {
+    const rows = [
+      { metric: 'Accuracy', reference: tr.accuracy, synthetic: ts.accuracy },
+      { metric: 'Precision', reference: tr.precision_weighted, synthetic: ts.precision_weighted },
+      { metric: 'Recall', reference: tr.recall_weighted, synthetic: ts.recall_weighted },
+      { metric: 'F1 (weighted)', reference: tr.f1_weighted, synthetic: ts.f1_weighted },
+    ];
+    if (mlDetails.metrics.roc_auc?.TRTR?.status === 'COMPLETED' && mlDetails.metrics.roc_auc?.TSTR?.status === 'COMPLETED') {
+      rows.push({
+        metric: 'ROC-AUC',
+        reference: mlDetails.metrics.roc_auc.TRTR.value,
+        synthetic: mlDetails.metrics.roc_auc.TSTR.value,
+      });
+    }
+    if (mlDetails.metrics.pr_auc?.TRTR?.status === 'COMPLETED' && mlDetails.metrics.pr_auc?.TSTR?.status === 'COMPLETED') {
+      rows.push({
+        metric: 'PR-AUC',
+        reference: mlDetails.metrics.pr_auc.TRTR.value,
+        synthetic: mlDetails.metrics.pr_auc.TSTR.value,
+      });
+    }
+    return rows.filter((r) => typeof r.reference === 'number' && typeof r.synthetic === 'number');
+  }
+  if (mlDetails.task === 'regression') {
+    return [
+      { metric: 'MAE', reference: tr.mae, synthetic: ts.mae },
+      { metric: 'RMSE', reference: tr.rmse, synthetic: ts.rmse },
+      { metric: 'R²', reference: tr.r2, synthetic: ts.r2 },
+    ].filter((r) => typeof r.reference === 'number' && typeof r.synthetic === 'number');
+  }
+  return [];
+}
+
+// Compact raw indicators summary — never combined into an opaque universal score.
 /** @param {Record<string, any>} report
- * @returns {{available: boolean, items: Array<{label: string, value: string, detail: string}>}}
+ * @returns {{available: boolean, legacy: boolean, items: Array<{label: string, value: string, detail: string}>}}
  */
 export function evaluationSummary(report = {}) {
   // Some API responses and historical rows wrap the report one level deep.
@@ -89,13 +174,13 @@ export function evaluationSummary(report = {}) {
       {
         label: 'Exact row matches',
         value: privacyAvailable ? String(exact.synthetic_rows_with_real_match) : 'Unavailable',
-        detail: privacyAvailable ? 'Synthetic rows matching a real row; empirical indicator only' : 'No exact-match result was recorded',
+        detail: privacyAvailable ? 'Synthetic rows matching a reference row; empirical indicator only' : 'No exact-match result was recorded',
       },
       {
         label: utilityAvailable ? `TSTR vs TRTR ${utilityMetric}` : 'ML utility',
         value: utilityAvailable ? `${metricText(tstrValue)} / ${metricText(trtrValue)}` : 'Unavailable',
         detail: utilityAvailable
-          ? (isClassification ? 'Synthetic-trained / real-trained; weighted F1' : 'Synthetic-trained / real-trained; R²')
+          ? (isClassification ? 'Synthetic-trained / reference-trained; weighted F1' : 'Synthetic-trained / reference-trained; R²')
           : 'No completed comparable ML result was recorded',
       },
     ],

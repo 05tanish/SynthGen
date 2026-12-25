@@ -42,15 +42,30 @@ def test_complete_pipeline_persists_component_results_without_an_aggregate_score
     report = result["evaluation_report"]
 
     assert result["evaluation_status"] == "COMPLETED"
+    assert result["acceptance_status"] == "UNDETERMINED"
     assert result["quality_accepted"] is None
     assert set(report["component_statuses"]) == {
-        "schema_fidelity", "statistical_fidelity", "privacy_risk", "ml_utility"
+        "schema_fidelity",
+        "data_quality",
+        "statistical_fidelity",
+        "privacy_risk",
+        "ml_utility",
+        "robustness_constraints",
+        "evidently_drift",
     }
     assert report["schema_details"]["valid"] is True
+    assert report["data_quality_details"]["status"] == "COMPLETED"
+    assert report["robustness_details"]["status"] == "COMPLETED"
     assert "wasserstein_distance" in report["statistical_details"]["columns"]["signal"]
     assert "exact_match" in report["privacy_details"]["metrics"]
+    assert "rare_record_exposure" in report["privacy_details"]["metrics"]
     assert "TRTR" in report["ml_utility_details"]["metrics"]
+    assert report["evidently_details"]["provider"] == "Evidently AI"
+    assert report["evidently_details"]["status"] == "COMPLETED"
     assert report["overall_score"] is None
+    assert report["schema_version"] == "2.0.0"
+    assert report["provenance"]["evaluation_mode"] == "standard_reference"
+    assert report["provenance"]["holdout_isolated"] is False
     json.dumps(report, allow_nan=False)
     validated = EvaluationReport.model_validate(report)
     assert validated.evaluation_status.value == "COMPLETED"

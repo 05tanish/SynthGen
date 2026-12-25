@@ -1,31 +1,31 @@
 from app.graph.state import GraphState
-from app.schemas.evaluation import EvaluationStatus
+from app.schemas.evaluation import AcceptanceStatus, EvaluationStatus
+
 
 def should_optimize(state: GraphState) -> str:
-    """
-    Routing logic to decide if we need to optimize or if we're done.
+    """Routing logic after evaluation.
+
+    Only optimize when:
+      1. Evaluation execution strictly COMPLETED (never FAILED/INCOMPLETE/SKIPPED).
+      2. Explicit acceptance policy REJECTED the candidate (never ACCEPTED or UNDETERMINED).
+      3. Remaining iteration budget exists.
     """
     evaluation_status = state.get("evaluation_status")
-    if evaluation_status in {
-        EvaluationStatus.FAILED.value,
-        EvaluationStatus.INCOMPLETE.value,
-    }:
-        return "end"
-
     if evaluation_status != EvaluationStatus.COMPLETED.value:
-        # Do not optimize against a missing, pending, or running evaluation.
         return "end"
 
-    quality_accepted = state.get("quality_accepted", state.get("is_successful", False))
-    if quality_accepted is None:
-        return "end"
-    if quality_accepted:
-        return "end"
-        
-    iteration = state.get("iteration", 0)
-    max_iterations = state.get("max_iterations", 3)
-    
+    acceptance_status = state.get("acceptance_status")
+    if acceptance_status is not None:
+        if acceptance_status != AcceptanceStatus.REJECTED.value:
+            return "end"
+    else:
+        quality_accepted = state.get("quality_accepted")
+        if quality_accepted is not False:
+            return "end"
+
+    iteration = int(state.get("iteration", 0))
+    max_iterations = int(state.get("max_iterations", 3))
     if iteration >= max_iterations:
         return "end"
-        
+
     return "optimize"

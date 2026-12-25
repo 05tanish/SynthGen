@@ -19,9 +19,13 @@ class Settings(BaseSettings):
     TRUST_PROXY_HEADERS: bool = False
     CLOUDFLARE_ORIGIN_VERIFY_SECRET: Optional[str] = None
     
-    # Redis
+    # Redis & Zero-Idle DB Safeguards (keeps serverless Postgres like Neon suspended when idle)
     UPSTASH_REDIS_URL: str = ""
     UPSTASH_REDIS_TOKEN: Optional[str] = None  # Not needed for local Redis
+    WORKER_REDIS_POLL_SECONDS: int = 15  # Check Redis (not DB) every 15s when idle
+    DB_RECONCILE_INTERVAL_SECONDS: int = 0  # 0 = only check DB on startup & Redis enqueue (lets Neon scale to zero!)
+    USER_CACHE_TTL_SECONDS: int = 300  # Cache authenticated user lookups in Redis for 5 min
+    HEALTH_DB_CACHE_SECONDS: int = 300  # Avoid waking Neon every 30s from uptime monitors
     
     # LLM
     LLM_PROVIDER: str = "groq"

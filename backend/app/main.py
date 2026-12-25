@@ -117,41 +117,32 @@ import threading
 import os
 
 def run_worker_thread():
-    """Run the worker in a background thread"""
+    """Event-driven background worker that lets Neon PostgreSQL scale to zero.
+
+    Waits on Redis / in-process wake event instead of polling Postgres every 5s.
+    """
     from app.workers.graph_worker import run_generation_job, _reset_stale_running_jobs
-    from app.models.job import Job, JobStatus
-    from app.db.database import SessionLocal
+    from app.cache.job_queue import dequeue_job
     from app.core.logging import logger
     import time
 
-    # Reset any jobs left RUNNING from a previous crash/deploy
+    # One-time startup check: reset stale RUNNING jobs & re-enqueue orphaned PENDING jobs into Redis
     try:
         _reset_stale_running_jobs()
     except Exception as e:
         logger.error(f"Failed to reset stale jobs on startup: {e}")
-    
+
     logger.info("=" * 80)
-    logger.info("🚀 BACKGROUND WORKER THREAD STARTED")
+    logger.info("🚀 EVENT-DRIVEN WORKER STARTED (ZERO IDLE DB POLLING)")
     logger.info("=" * 80)
-    
+
+    redis_wait = max(5, int(settings.WORKER_REDIS_POLL_SECONDS))
     while True:
         try:
-            db = SessionLocal()
-            try:
-                pending_jobs = db.query(Job).filter(
-                    Job.status == JobStatus.PENDING
-                ).order_by(Job.created_at).all()
-                
-                if pending_jobs:
-                    logger.info(f"Found {len(pending_jobs)} pending jobs")
-                    for job in pending_jobs:
-                        logger.info(f"Processing job {job.id}...")
-                        run_generation_job(job.id)
-            finally:
-                db.close()
-            
-            time.sleep(5)
-            
+            job_id = dequeue_job(timeout_seconds=redis_wait)
+            if job_id is not None:
+                logger.info(f"Dequeued job {job_id} — executing...")
+                run_generation_job(job_id)
         except Exception as e:
             logger.error(f"Worker thread error: {e}", exc_info=True)
             time.sleep(5)

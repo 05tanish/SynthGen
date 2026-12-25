@@ -1,0 +1,1286 @@
+{
+  "suites": {
+    "quality": {
+      "suite": "quality",
+      "timestamp_utc": "2026-12-25T10:23:55.700590+00:00",
+      "seeds": [
+        42,
+        43
+      ],
+      "environment": {
+        "platform": "macOS-15.5-arm64-arm-64bit",
+        "python": "3.12.5",
+        "cpu_count": 8,
+        "dependencies": {
+          "pandas": "2.2.1",
+          "numpy": "1.26.4",
+          "scipy": "1.17.1",
+          "scikit-learn": "1.9.0",
+          "sdv": "1.38.3",
+          "torch": "2.14.0",
+          "evidently": "0.7.23"
+        }
+      },
+      "runs": [
+        {
+          "suite": "quality",
+          "dataset": "mixed_binary_classification",
+          "dataset_sha256": "ff4360346e21b6a20a8335140117f05cadf76400de70a655b53f4799b196a301",
+          "seed": 42,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 1.8795,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 240,
+            "validation_rows": 0,
+            "holdout_rows": 60,
+            "train_indices_sha256": "18527f9f9b4c15a5d9946de3d73a8d033ff4207ace7fcdb32bb7354c5d37dceb",
+            "holdout_indices_sha256": "86866829fa3eaebb12229169931d54929463349753fe0061650703368c6baacd"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.0,
+          "nn_p50": 0.018291731901146663,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.9,
+            "precision_weighted": 0.9,
+            "recall_weighted": 0.9,
+            "f1_weighted": 0.9,
+            "confusion_matrix": [
+              [
+                27,
+                3
+              ],
+              [
+                3,
+                27
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.48333333333333334,
+            "precision_weighted": 0.4831649831649832,
+            "recall_weighted": 0.48333333333333334,
+            "f1_weighted": 0.4820384294068505,
+            "confusion_matrix": [
+              [
+                16,
+                14
+              ],
+              [
+                17,
+                13
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "quality",
+          "dataset": "mixed_binary_classification",
+          "dataset_sha256": "ff4360346e21b6a20a8335140117f05cadf76400de70a655b53f4799b196a301",
+          "seed": 43,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1965,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 240,
+            "validation_rows": 0,
+            "holdout_rows": 60,
+            "train_indices_sha256": "24bac0d1a2518a30c94a881984e4d2dba0c75e2264ab11a4f528c063a32c08ef",
+            "holdout_indices_sha256": "14bdfc9b318a080a1cf5e2992af57211ba4c368cd8286d85b7898af9749b2968"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.0,
+          "nn_p50": 0.02054378183076823,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.8333333333333334,
+            "precision_weighted": 0.8348214285714285,
+            "recall_weighted": 0.8333333333333334,
+            "f1_weighted": 0.8331479421579533,
+            "confusion_matrix": [
+              [
+                26,
+                4
+              ],
+              [
+                6,
+                24
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.5333333333333333,
+            "precision_weighted": 0.5333333333333333,
+            "recall_weighted": 0.5333333333333333,
+            "f1_weighted": 0.5333333333333333,
+            "confusion_matrix": [
+              [
+                16,
+                14
+              ],
+              [
+                14,
+                16
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "quality",
+          "dataset": "numeric_regression",
+          "dataset_sha256": "51c8b97246fb5a6f3698c8e200299acd5c7e1b98fee095802937a46704c7bd0d",
+          "seed": 42,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1525,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": false,
+            "split_note": "",
+            "train_rows": 240,
+            "validation_rows": 0,
+            "holdout_rows": 60,
+            "train_indices_sha256": "75140cdae0ae0fc385b2dd0f398b31739dd6c00f804abf016ac860a58fe9a6c8",
+            "holdout_indices_sha256": "1067650f6c834a5e3b09b68c062961a19b62a62e32e06511ec60ce667fbd3311"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.0,
+          "nn_p50": 0.06270601144696794,
+          "ml_task": "regression",
+          "ml_trtr": {
+            "mae": 0.5282451575664071,
+            "rmse": 0.8011585475448787,
+            "r2": 0.9597446099522047,
+            "r2_status": "COMPLETED",
+            "r2_reason": null
+          },
+          "ml_tstr": {
+            "mae": 3.8613055812920276,
+            "rmse": 4.759620391854631,
+            "r2": -0.4207960171895344,
+            "r2_status": "COMPLETED",
+            "r2_reason": null
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "quality",
+          "dataset": "numeric_regression",
+          "dataset_sha256": "51c8b97246fb5a6f3698c8e200299acd5c7e1b98fee095802937a46704c7bd0d",
+          "seed": 43,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1517,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": false,
+            "split_note": "",
+            "train_rows": 240,
+            "validation_rows": 0,
+            "holdout_rows": 60,
+            "train_indices_sha256": "92645019855e26da32bbf7b6d320bec1d0b6c412905df9c3b58643ce6f35656d",
+            "holdout_indices_sha256": "56778f1f83242ff0a721f5c4487d738ec2f6aa1fc5762d13283ffbae35012858"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.0,
+          "nn_p50": 0.051866351399312186,
+          "ml_task": "regression",
+          "ml_trtr": {
+            "mae": 0.47044438646529685,
+            "rmse": 0.6311787071713851,
+            "r2": 0.9743224776391979,
+            "r2_status": "COMPLETED",
+            "r2_reason": null
+          },
+          "ml_tstr": {
+            "mae": 3.394304228308485,
+            "rmse": 4.137060161668786,
+            "r2": -0.10314375329495662,
+            "r2_status": "COMPLETED",
+            "r2_reason": null
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "quality",
+          "dataset": "categorical_multiclass",
+          "dataset_sha256": "b33a397d906f7364c8823aed4b62502c5b10d1095ca15362414865923af0abe6",
+          "seed": 42,
+          "qualification_status": "CONDITIONALLY_READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.189,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 240,
+            "validation_rows": 0,
+            "holdout_rows": 60,
+            "train_indices_sha256": "ff20f4fa84557f85659e7f6b87d50ca29ae5d96153172bfbba9ebc1db71747a5",
+            "holdout_indices_sha256": "ee733050ff9114f575197c33062f96badbba0a1ad73ee1770074311bccfadf92"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.9958333333333333,
+          "nn_p50": 0.0,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.5833333333333334,
+            "precision_weighted": 0.44676549865229104,
+            "recall_weighted": 0.5833333333333334,
+            "f1_weighted": 0.4968711843711844,
+            "confusion_matrix": [
+              [
+                0,
+                3,
+                2
+              ],
+              [
+                0,
+                34,
+                4
+              ],
+              [
+                0,
+                16,
+                1
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.6333333333333333,
+            "precision_weighted": 0.4011111111111111,
+            "recall_weighted": 0.6333333333333333,
+            "f1_weighted": 0.49115646258503404,
+            "confusion_matrix": [
+              [
+                0,
+                5,
+                0
+              ],
+              [
+                0,
+                38,
+                0
+              ],
+              [
+                0,
+                17,
+                0
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "quality",
+          "dataset": "categorical_multiclass",
+          "dataset_sha256": "b33a397d906f7364c8823aed4b62502c5b10d1095ca15362414865923af0abe6",
+          "seed": 43,
+          "qualification_status": "CONDITIONALLY_READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1872,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 240,
+            "validation_rows": 0,
+            "holdout_rows": 60,
+            "train_indices_sha256": "3de2c05cf23486edd137898d36277f20c72c1faaa5f46968ce3f892d0cea439d",
+            "holdout_indices_sha256": "5d1db3b343da5c5617bcef69b1b2a76fcbccea59aa6c1f27b35433d9be0aedf3"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 1.0,
+          "nn_p50": 0.0,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.6333333333333333,
+            "precision_weighted": 0.4011111111111111,
+            "recall_weighted": 0.6333333333333333,
+            "f1_weighted": 0.49115646258503404,
+            "confusion_matrix": [
+              [
+                0,
+                5,
+                0
+              ],
+              [
+                0,
+                38,
+                0
+              ],
+              [
+                0,
+                17,
+                0
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.6333333333333333,
+            "precision_weighted": 0.4011111111111111,
+            "recall_weighted": 0.6333333333333333,
+            "f1_weighted": 0.49115646258503404,
+            "confusion_matrix": [
+              [
+                0,
+                5,
+                0
+              ],
+              [
+                0,
+                38,
+                0
+              ],
+              [
+                0,
+                17,
+                0
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        }
+      ]
+    },
+    "robustness": {
+      "suite": "robustness",
+      "timestamp_utc": "2026-12-25T10:23:57.666416+00:00",
+      "seeds": [
+        42,
+        43
+      ],
+      "environment": {
+        "platform": "macOS-15.5-arm64-arm-64bit",
+        "python": "3.12.5",
+        "cpu_count": 8,
+        "dependencies": {
+          "pandas": "2.2.1",
+          "numpy": "1.26.4",
+          "scipy": "1.17.1",
+          "scikit-learn": "1.9.0",
+          "sdv": "1.38.3",
+          "torch": "2.14.0",
+          "evidently": "0.7.23"
+        }
+      },
+      "runs": [
+        {
+          "suite": "robustness",
+          "dataset": "missing_values",
+          "dataset_sha256": "ba7994eb95daa33eda2a25bcdec771697f32de0d83a4f08d201197ab95e90278",
+          "seed": 42,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1688,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "b22823894a292e1c76d36b14a00cb65d26c0b9a21fdfde0cab25ca4cc8d57d44",
+            "holdout_indices_sha256": "6ca9284e95e25589e94e74da882f7bdc60697c4ae19a48ec56a39f146156e5bc"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.375,
+          "nn_p50": 0.0014935122993180038,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.875,
+            "precision_weighted": 0.8756313131313131,
+            "recall_weighted": 0.875,
+            "f1_weighted": 0.8747642991829039,
+            "confusion_matrix": [
+              [
+                19,
+                2
+              ],
+              [
+                3,
+                16
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.575,
+            "precision_weighted": 0.5741161616161616,
+            "recall_weighted": 0.575,
+            "f1_weighted": 0.574198617221873,
+            "confusion_matrix": [
+              [
+                13,
+                8
+              ],
+              [
+                9,
+                10
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "missing_values",
+          "dataset_sha256": "ba7994eb95daa33eda2a25bcdec771697f32de0d83a4f08d201197ab95e90278",
+          "seed": 43,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1681,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "df3cbe281eeed235856d2c18c4ae7514881cab47c5af09655012f1aea110ad11",
+            "holdout_indices_sha256": "f102e6f24991b1cff9e8197881bf024de2e84adec4f5685481abce1336388cdb"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.38125,
+          "nn_p50": 0.002916018189794118,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.825,
+            "precision_weighted": 0.8262499999999999,
+            "recall_weighted": 0.825,
+            "f1_weighted": 0.8251094434021263,
+            "confusion_matrix": [
+              [
+                17,
+                4
+              ],
+              [
+                3,
+                16
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.375,
+            "precision_weighted": 0.3671875,
+            "recall_weighted": 0.375,
+            "f1_weighted": 0.36904761904761896,
+            "confusion_matrix": [
+              [
+                10,
+                11
+              ],
+              [
+                14,
+                5
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "extreme_outliers",
+          "dataset_sha256": "07c33fe09f4822f2267a68c60fe14f0025aeda105ea7a09e02d91357e8287436",
+          "seed": 42,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.155,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "87a8636c8591f0b464af9d8b787e0a64fd1fe22373d2b56193939f09e90acbc2",
+            "holdout_indices_sha256": "2eb2783b968d93a44312210487905203dac581a67fe2feec6ce32c76bb1e0b6f"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.46875,
+          "nn_p50": 4.830513901382874e-07,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.425,
+            "precision_weighted": 0.424812030075188,
+            "recall_weighted": 0.425,
+            "f1_weighted": 0.42464040025015637,
+            "confusion_matrix": [
+              [
+                9,
+                11
+              ],
+              [
+                12,
+                8
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.55,
+            "precision_weighted": 0.5520833333333333,
+            "recall_weighted": 0.55,
+            "f1_weighted": 0.5454545454545455,
+            "confusion_matrix": [
+              [
+                13,
+                7
+              ],
+              [
+                11,
+                9
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "extreme_outliers",
+          "dataset_sha256": "07c33fe09f4822f2267a68c60fe14f0025aeda105ea7a09e02d91357e8287436",
+          "seed": 43,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1562,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "468bd8bf6e2bbc2e10634978538c859ff013c0c7c5ffa30078bf305ff411e287",
+            "holdout_indices_sha256": "e400719f0dfd84aadb2741d637e5917d0425280cca6a152efdc840ff6e57f427"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.5,
+          "nn_p50": 1.2635437527366502e-07,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.5,
+            "precision_weighted": 0.5,
+            "recall_weighted": 0.5,
+            "f1_weighted": 0.4884910485933503,
+            "confusion_matrix": [
+              [
+                13,
+                7
+              ],
+              [
+                13,
+                7
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.475,
+            "precision_weighted": 0.47442455242966747,
+            "recall_weighted": 0.475,
+            "f1_weighted": 0.47203016970458833,
+            "confusion_matrix": [
+              [
+                11,
+                9
+              ],
+              [
+                12,
+                8
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "heavy_duplicates",
+          "dataset_sha256": "3e1a0a522cf7a3cad10e7cf1dba098648e821a3f40c5273e7267fc590e86b3f7",
+          "seed": 42,
+          "qualification_status": "CONDITIONALLY_READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1478,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 56,
+            "validation_rows": 0,
+            "holdout_rows": 14,
+            "train_indices_sha256": "324d819812178da2c5a51f5d730e11ffa1555754a30e6d45c48e96710f8959e7",
+            "holdout_indices_sha256": "4b6a3dee4dbf56ace974270b75542ab9400581ab36dc763b60e79146b8070caa"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.07142857142857142,
+          "nn_p50": 0.014751736626771227,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 1.0,
+            "precision_weighted": 1.0,
+            "recall_weighted": 1.0,
+            "f1_weighted": 1.0,
+            "confusion_matrix": [
+              [
+                7,
+                0
+              ],
+              [
+                0,
+                7
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.5714285714285714,
+            "precision_weighted": 0.6060606060606061,
+            "recall_weighted": 0.5714285714285714,
+            "f1_weighted": 0.5333333333333333,
+            "confusion_matrix": [
+              [
+                6,
+                1
+              ],
+              [
+                5,
+                2
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "heavy_duplicates",
+          "dataset_sha256": "3e1a0a522cf7a3cad10e7cf1dba098648e821a3f40c5273e7267fc590e86b3f7",
+          "seed": 43,
+          "qualification_status": "CONDITIONALLY_READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1511,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 56,
+            "validation_rows": 0,
+            "holdout_rows": 14,
+            "train_indices_sha256": "f926d08b80a0c546f156e19ea995e66fb47fc1ace26c1c25fa6a0c946bac5a1f",
+            "holdout_indices_sha256": "94a9cfa96f2fc5df0dcce28d780ab6336b3e45455fc18eaa367cddb12ebdd55d"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.21428571428571427,
+          "nn_p50": 0.01797218316280856,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 1.0,
+            "precision_weighted": 1.0,
+            "recall_weighted": 1.0,
+            "f1_weighted": 1.0,
+            "confusion_matrix": [
+              [
+                7,
+                0
+              ],
+              [
+                0,
+                7
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.5714285714285714,
+            "precision_weighted": 0.5777777777777777,
+            "recall_weighted": 0.5714285714285714,
+            "f1_weighted": 0.5625,
+            "confusion_matrix": [
+              [
+                5,
+                2
+              ],
+              [
+                4,
+                3
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "imbalanced_5pct",
+          "dataset_sha256": "c64465ce6e4a22b203f543f221279e3972d5f82aa78311f0bfd21b8836a3daa8",
+          "seed": 42,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1473,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "ad60f1489b76012dd1391daf987adb97b8ad9d3d9943fc01223f7cfdce864bf7",
+            "holdout_indices_sha256": "c7bcc8f62e08ad993a05ddb7b4c7bae8ad8a1545eea57aac88cf66bf98e1ae73"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.88125,
+          "nn_p50": 0.0,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.925,
+            "precision_weighted": 0.9012820512820513,
+            "recall_weighted": 0.925,
+            "f1_weighted": 0.9129870129870129,
+            "confusion_matrix": [
+              [
+                37,
+                1
+              ],
+              [
+                2,
+                0
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.925,
+            "precision_weighted": 0.9012820512820513,
+            "recall_weighted": 0.925,
+            "f1_weighted": 0.9129870129870129,
+            "confusion_matrix": [
+              [
+                37,
+                1
+              ],
+              [
+                2,
+                0
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "imbalanced_5pct",
+          "dataset_sha256": "c64465ce6e4a22b203f543f221279e3972d5f82aa78311f0bfd21b8836a3daa8",
+          "seed": 43,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1454,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "6560e93fa76a8153d6335322cead7429a0ddcb7631de215190964ccafa13c6ad",
+            "holdout_indices_sha256": "81686286ac47120a881df157e3dd99fd88a3b6f78c1d0591bdf0de2117c7415b"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.86875,
+          "nn_p50": 0.0,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.95,
+            "precision_weighted": 0.9025000000000001,
+            "recall_weighted": 0.95,
+            "f1_weighted": 0.9256410256410256,
+            "confusion_matrix": [
+              [
+                38,
+                0
+              ],
+              [
+                2,
+                0
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.95,
+            "precision_weighted": 0.9025000000000001,
+            "recall_weighted": 0.95,
+            "f1_weighted": 0.9256410256410256,
+            "confusion_matrix": [
+              [
+                38,
+                0
+              ],
+              [
+                2,
+                0
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "high_cardinality",
+          "dataset_sha256": "2dabab344ceec408576039768b158dba1dadd5def92b228abf2cd28434233971",
+          "seed": 42,
+          "qualification_status": "CONDITIONALLY_READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1911,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "87a8636c8591f0b464af9d8b787e0a64fd1fe22373d2b56193939f09e90acbc2",
+            "holdout_indices_sha256": "2eb2783b968d93a44312210487905203dac581a67fe2feec6ce32c76bb1e0b6f"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.00625,
+          "nn_p50": 0.1183233068837123,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.8,
+            "precision_weighted": 0.8,
+            "recall_weighted": 0.8,
+            "f1_weighted": 0.8,
+            "confusion_matrix": [
+              [
+                16,
+                4
+              ],
+              [
+                4,
+                16
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.5,
+            "precision_weighted": 0.5,
+            "recall_weighted": 0.5,
+            "f1_weighted": 0.4884910485933503,
+            "confusion_matrix": [
+              [
+                13,
+                7
+              ],
+              [
+                13,
+                7
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "high_cardinality",
+          "dataset_sha256": "2dabab344ceec408576039768b158dba1dadd5def92b228abf2cd28434233971",
+          "seed": 43,
+          "qualification_status": "CONDITIONALLY_READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1926,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 160,
+            "validation_rows": 0,
+            "holdout_rows": 40,
+            "train_indices_sha256": "468bd8bf6e2bbc2e10634978538c859ff013c0c7c5ffa30078bf305ff411e287",
+            "holdout_indices_sha256": "e400719f0dfd84aadb2741d637e5917d0425280cca6a152efdc840ff6e57f427"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.0125,
+          "nn_p50": 0.10716977517324623,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.775,
+            "precision_weighted": 0.7756892230576441,
+            "recall_weighted": 0.775,
+            "f1_weighted": 0.7748592870544091,
+            "confusion_matrix": [
+              [
+                15,
+                5
+              ],
+              [
+                4,
+                16
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.45,
+            "precision_weighted": 0.4019607843137255,
+            "recall_weighted": 0.45,
+            "f1_weighted": 0.3732193732193732,
+            "confusion_matrix": [
+              [
+                16,
+                4
+              ],
+              [
+                18,
+                2
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "small_15_rows",
+          "dataset_sha256": "c9c6534ba25e44caed3d2ff55f1ab0ea16a07248f3a1c4952a3a8ced3dac5b72",
+          "seed": 42,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1432,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 42,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 12,
+            "validation_rows": 0,
+            "holdout_rows": 3,
+            "train_indices_sha256": "b270687f162c006d610fb35b951d2f96dc9da278369e0db4b6e7fcbb429ec671",
+            "holdout_indices_sha256": "e0400f389edd416f762f119ff6d54a5d0dcd987c65687e47f7d470f341a630e5"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.16666666666666666,
+          "nn_p50": 0.037310826041263165,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 0.6666666666666666,
+            "precision_weighted": 0.4444444444444444,
+            "recall_weighted": 0.6666666666666666,
+            "f1_weighted": 0.5333333333333333,
+            "confusion_matrix": [
+              [
+                0,
+                1
+              ],
+              [
+                0,
+                2
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.6666666666666666,
+            "precision_weighted": 0.4444444444444444,
+            "recall_weighted": 0.6666666666666666,
+            "f1_weighted": 0.5333333333333333,
+            "confusion_matrix": [
+              [
+                0,
+                1
+              ],
+              [
+                0,
+                2
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        },
+        {
+          "suite": "robustness",
+          "dataset": "small_15_rows",
+          "dataset_sha256": "c9c6534ba25e44caed3d2ff55f1ab0ea16a07248f3a1c4952a3a8ced3dac5b72",
+          "seed": 43,
+          "qualification_status": "READY",
+          "generator": "independent_marginal_bootstrap_baseline",
+          "generator_note": "NOT an SDV synthesizer; used to validate strict evaluation harness without misattributing failures.",
+          "status": "COMPLETED",
+          "runtime_seconds": 0.1426,
+          "split": {
+            "split_performed_before_training": true,
+            "split_scheme": "train_holdout",
+            "test_size": 0.2,
+            "validation_size": 0.0,
+            "random_seed": 43,
+            "stratified": true,
+            "split_note": "",
+            "train_rows": 12,
+            "validation_rows": 0,
+            "holdout_rows": 3,
+            "train_indices_sha256": "769500129cb42324f1ca41c9a2cae894da9f60f2914bc9c8e626b7d4f36d43d0",
+            "holdout_indices_sha256": "6175ad3eacc9cf39ec088058126beeed4cf5f0407cd374a24696f318ba6b2f86"
+          },
+          "component_statuses": {
+            "schema": "COMPLETED",
+            "data_quality": "COMPLETED",
+            "statistical": "COMPLETED",
+            "privacy": "COMPLETED",
+            "ml_utility": "COMPLETED",
+            "robustness": "COMPLETED"
+          },
+          "exact_match_rate": 0.16666666666666666,
+          "nn_p50": 0.07993151729200543,
+          "ml_task": "classification",
+          "ml_trtr": {
+            "accuracy": 1.0,
+            "precision_weighted": 1.0,
+            "recall_weighted": 1.0,
+            "f1_weighted": 1.0,
+            "confusion_matrix": [
+              [
+                1,
+                0
+              ],
+              [
+                0,
+                2
+              ]
+            ]
+          },
+          "ml_tstr": {
+            "accuracy": 0.0,
+            "precision_weighted": 0.0,
+            "recall_weighted": 0.0,
+            "f1_weighted": 0.0,
+            "confusion_matrix": [
+              [
+                0,
+                1
+              ],
+              [
+                2,
+                0
+              ]
+            ]
+          },
+          "constraint_violations": 0
+        }
+      ]
+    }
+  }
+}

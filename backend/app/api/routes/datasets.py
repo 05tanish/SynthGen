@@ -23,17 +23,42 @@ from app.core.logging import logger
 router = APIRouter()
 
 
+from datetime import datetime, timezone
+from app.tools.provenance import build_provenance_metadata, compute_bytes_sha256
+from app.tools.benchmark_registry import (
+    BenchmarkAcquisitionError,
+    acquire_benchmark_dataset,
+    list_benchmarks,
+)
+from app.schemas.evaluation import DatasetRole
+
 @router.post("/upload", response_model=DatasetResponse)
 async def upload_dataset(
     file: UploadFile = File(...),
     prompt: Optional[str] = Form(None, max_length=2000),
+    dataset_name: Optional[str] = Form(None, max_length=255),
+    description: Optional[str] = Form(None, max_length=1000),
+    dataset_purpose: Optional[str] = Form(None, max_length=255),
+    dataset_role: Optional[str] = Form(None),
+    evaluation_permission: Optional[bool] = Form(True),
     evaluation_target: Optional[str] = Form(None, max_length=255),
     evaluation_task: Optional[str] = Form(None),
+    evaluation_mode: Optional[str] = Form(None),
+    acceptance_policy: Optional[str] = Form(None),
+    provenance_declaration: Optional[str] = Form(None, max_length=255),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if evaluation_task and evaluation_task not in {"classification", "regression"}:
         raise HTTPException(status_code=400, detail="evaluation_task must be classification or regression")
+    if evaluation_mode and evaluation_mode not in {"standard_reference", "strict_validation"}:
+        raise HTTPException(status_code=400, detail="evaluation_mode must be standard_reference or strict_validation")
+    valid_roles = {r.value for r in DatasetRole}
+    resolved_role = (dataset_role.strip().lower() if dataset_role else DatasetRole.REFERENCE.value)
+    if resolved_role not in valid_roles:
+        raise HTTPException(status_code=400, detail=f"dataset_role must be one of {sorted(valid_roles)}")
+    if evaluation_permission is False:
+        raise HTTPException(status_code=400, detail="Permission to use the dataset for evaluation must be granted.")
     # Validate prompt length if provided
     if prompt and len(prompt) > 2000:
         raise HTTPException(status_code=400, detail="Prompt exceeds 2,000 character limit")
@@ -121,17 +146,40 @@ async def upload_dataset(
                 detail="File upload failed. Please try again later."
             )
 
+        display_name = (dataset_name.strip()[:255] if dataset_name and dataset_name.strip() else file.filename)
+        reference_sha256 = compute_bytes_sha256(file_bytes)
+        provenance_meta = build_provenance_metadata(
+            frame=loaded_data.dataframe,
+            dataset_role=resolved_role,
+            origin="user_upload",
+            provenance_declaration=(provenance_declaration.strip() if provenance_declaration else "unknown_provenance"),
+            upload_timestamp=datetime.now(timezone.utc).isoformat(),
+            reference_sha256=reference_sha256,
+            evaluation_mode=evaluation_mode or "standard_reference",
+            extra_fields={
+                "dataset_name": display_name,
+                "dataset_description": description.strip() if description and description.strip() else None,
+                "dataset_purpose": dataset_purpose.strip() if dataset_purpose and dataset_purpose.strip() else None,
+                "evaluation_permission_granted": bool(evaluation_permission),
+                "authenticity_status": "user_declared_unverified",
+            },
+        )
         db_dataset = Dataset(
-            name=file.filename,
+            name=display_name,
             source_type="upload",
             source_filename=cloudinary_url,   # URL instead of local path
             row_count=final_row_count,
             column_count=loaded_data.column_count,
             prompt=prompt,
-            schema_json={"evaluation_config": {
-                "target_column": evaluation_target.strip() if evaluation_target else None,
-                "task_type": evaluation_task,
-            }},
+            schema_json={
+                "evaluation_config": {
+                    "target_column": evaluation_target.strip() if evaluation_target else None,
+                    "task_type": evaluation_task,
+                    "evaluation_mode": evaluation_mode or "standard_reference",
+                    "acceptance_policy": acceptance_policy.strip() if acceptance_policy else None,
+                },
+                "provenance": provenance_meta,
+            },
             profile_json=profile,
             relationships_json=relationships,
             user_id=current_user.id,
@@ -140,10 +188,11 @@ async def upload_dataset(
         db.commit()
         db.refresh(db_dataset)
         
-        # Cache profile and relationships for faster access
+        # Cache profile and relationships & invalidate user's dataset list cache
         from app.cache.cache_service import CacheService
         CacheService.set_dataset_profile(db_dataset.id, profile)
         CacheService.set_dataset_relationships(db_dataset.id, relationships)
+        CacheService.invalidate_user_datasets(current_user.id)
         
         return db_dataset
 
@@ -163,12 +212,22 @@ class PromptGenerationRequest(BaseModel):
     format: str = "CSV"    # Output format (future use)
     evaluation_target: Optional[str] = Field(default=None, max_length=255)
     evaluation_task: Optional[str] = None
+    evaluation_mode: Optional[str] = None
+    acceptance_policy: Optional[str] = None
+    provenance_declaration: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("evaluation_task")
     @classmethod
     def validate_evaluation_task(cls, value):
         if value is not None and value not in {"classification", "regression"}:
             raise ValueError("evaluation_task must be classification or regression")
+        return value
+
+    @field_validator("evaluation_mode")
+    @classmethod
+    def validate_evaluation_mode(cls, value):
+        if value is not None and value not in {"standard_reference", "strict_validation"}:
+            raise ValueError("evaluation_mode must be standard_reference or strict_validation")
         return value
 
     @field_validator("evaluation_target")
@@ -291,6 +350,14 @@ async def generate_from_prompt(
                 enriched_prompt = enriched_prompt[:2000]
             
             logger.info("Creating dataset record in database...")
+            provenance_meta = build_provenance_metadata(
+                frame=loaded_data.dataframe,
+                dataset_role="reference",
+                origin="prompt_seed",
+                provenance_declaration=request.provenance_declaration or "llm_generated_seed",
+                upload_timestamp=datetime.now(timezone.utc).isoformat(),
+                evaluation_mode=request.evaluation_mode or "standard_reference",
+            )
             db_dataset = Dataset(
                 name=f"Generated: {request.prompt[:40]}...",
                 source_type="prompt",
@@ -298,10 +365,15 @@ async def generate_from_prompt(
                 row_count=request.row_count,
                 column_count=loaded_data.column_count,
                 prompt=enriched_prompt,
-                schema_json={"evaluation_config": {
-                    "target_column": request.evaluation_target,
-                    "task_type": request.evaluation_task,
-                }},
+                schema_json={
+                    "evaluation_config": {
+                        "target_column": request.evaluation_target,
+                        "task_type": request.evaluation_task,
+                        "evaluation_mode": request.evaluation_mode or "standard_reference",
+                        "acceptance_policy": request.acceptance_policy,
+                    },
+                    "provenance": provenance_meta,
+                },
                 profile_json=profile,
                 relationships_json=relationships,
                 user_id=current_user.id,
@@ -321,9 +393,13 @@ async def generate_from_prompt(
             db.add(job)
             db.commit()
             db.refresh(job)
-            
-            # Job is PENDING — polling worker thread will pick it up within 5 seconds
-            logger.info(f"Generation job {job.id} queued — worker will execute it")
+
+            from app.cache.cache_service import CacheService
+            from app.cache.job_queue import enqueue_job
+            CacheService.invalidate_user_datasets(current_user.id)
+            CacheService.invalidate_job_status(job.id, dataset_id=db_dataset.id)
+            enqueue_job(job.id)
+            logger.info(f"Generation job {job.id} pushed to Redis queue — worker woken immediately")
             
             logger.info(f"Generation job started successfully. Job ID: {job.id}, Dataset ID: {db_dataset.id}")
             return {"message": "Generation job started", "job_id": job.id, "dataset_id": db_dataset.id}
@@ -351,27 +427,170 @@ async def generate_from_prompt(
         raise_safe_http_error(e, status_code=500, context="generate_from_prompt")
 
 
+class BenchmarkImportRequest(BaseModel):
+    evaluation_mode: Optional[str] = "strict_validation"
+    acceptance_policy: Optional[str] = None
+    validation_size: float = Field(default=0.1, ge=0.0, lt=0.4)
+    test_size: float = Field(default=0.2, gt=0.05, lt=0.5)
+    prompt: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("evaluation_mode")
+    @classmethod
+    def validate_mode(cls, value):
+        if value is not None and value not in {"standard_reference", "strict_validation"}:
+            raise ValueError("evaluation_mode must be standard_reference or strict_validation")
+        return value
+
+
+class GenerateDatasetRequest(BaseModel):
+    prompt: Optional[str] = Field(default=None, max_length=2000)
+    evaluation_target: Optional[str] = Field(default=None, max_length=255)
+    evaluation_task: Optional[str] = None
+    evaluation_mode: Optional[str] = None
+    acceptance_policy: Optional[str] = None
+
+    @field_validator("evaluation_task")
+    @classmethod
+    def validate_task(cls, value):
+        if value is not None and value not in {"classification", "regression"}:
+            raise ValueError("evaluation_task must be classification or regression")
+        return value
+
+    @field_validator("evaluation_mode")
+    @classmethod
+    def validate_gen_mode(cls, value):
+        if value is not None and value not in {"standard_reference", "strict_validation"}:
+            raise ValueError("evaluation_mode must be standard_reference or strict_validation")
+        return value
+
+
+@router.get("/benchmarks")
+def get_benchmark_catalog(current_user: User = Depends(get_current_user)):
+    """List curated public benchmark datasets with licenses, citations, and compatibility."""
+    return {"benchmarks": list_benchmarks()}
+
+
+@router.post("/benchmarks/{benchmark_id}/import", response_model=DatasetResponse)
+async def import_benchmark_dataset(
+    benchmark_id: str,
+    request: Optional[BenchmarkImportRequest] = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Acquire, checksum-verify, cache, and register a public benchmark dataset in the workspace."""
+    req = request or BenchmarkImportRequest()
+    try:
+        df, csv_bytes, bench_meta = await run_in_threadpool(
+            acquire_benchmark_dataset, benchmark_id
+        )
+    except BenchmarkAcquisitionError as exc:
+        raise HTTPException(status_code=502 if "download" in str(exc).lower() or "upstream" in str(exc).lower() else 400, detail=str(exc))
+
+    profile = await run_in_threadpool(profile_dataset, df)
+    relationships = await run_in_threadpool(analyze_relationships, df)
+    from app.schemas.dataset import truncate_json_data
+    profile = truncate_json_data(profile, 1000, "Profile")
+    relationships = truncate_json_data(relationships, 1000, "Relationships")
+
+    file_id = str(uuid.uuid4())
+    try:
+        storage_ref = await run_in_threadpool(
+            cloud_storage.upload_file,
+            csv_bytes,
+            f"benchmarks/{benchmark_id}/{file_id}",
+            "synthetix",
+        )
+    except Exception as exc:
+        logger.warning(f"Cloudinary unavailable for benchmark import; using verified local cache fallback: {exc}")
+        from app.tools.benchmark_registry import get_benchmark_spec, _safe_cache_paths
+        data_path, _ = _safe_cache_paths(get_benchmark_spec(benchmark_id))
+        storage_ref = str(data_path)
+
+    provenance_meta = build_provenance_metadata(
+        frame=df,
+        dataset_role="benchmark",
+        origin="public_benchmark_registry",
+        provenance_declaration="public_benchmark_registry",
+        upload_timestamp=bench_meta["download_timestamp"],
+        reference_sha256=bench_meta["file_sha256"],
+        evaluation_mode=req.evaluation_mode or "strict_validation",
+        extra_fields={
+            "dataset_name": bench_meta["dataset_name"],
+            "dataset_description": bench_meta["description"],
+            "dataset_purpose": "benchmark_evaluation",
+            "evaluation_permission_granted": True,
+            "authenticity_status": "registered_public_benchmark",
+            "benchmark_id": bench_meta["benchmark_id"],
+            "benchmark_source": bench_meta["benchmark_source"],
+            "benchmark_url": bench_meta["benchmark_url"],
+            "license": bench_meta["license"],
+            "citation": bench_meta["citation"],
+            "benchmark_version": bench_meta["benchmark_version"],
+            "download_timestamp": bench_meta["download_timestamp"],
+        },
+    )
+    db_dataset = Dataset(
+        name=bench_meta["dataset_name"],
+        source_type="benchmark",
+        source_filename=storage_ref,
+        row_count=len(df),
+        column_count=len(df.columns),
+        prompt=req.prompt,
+        schema_json={
+            "evaluation_config": {
+                "target_column": bench_meta["target_column"],
+                "task_type": bench_meta["task_type"],
+                "evaluation_mode": req.evaluation_mode or "strict_validation",
+                "acceptance_policy": req.acceptance_policy,
+                "validation_size": req.validation_size,
+                "test_size": req.test_size,
+            },
+            "provenance": provenance_meta,
+        },
+        profile_json=profile,
+        relationships_json=relationships,
+        user_id=current_user.id,
+    )
+    db.add(db_dataset)
+    db.commit()
+    db.refresh(db_dataset)
+
+    from app.cache.cache_service import CacheService
+    CacheService.set_dataset_profile(db_dataset.id, profile)
+    CacheService.set_dataset_relationships(db_dataset.id, relationships)
+    CacheService.invalidate_user_datasets(current_user.id)
+    return db_dataset
+
+
 @router.get("/", response_model=List[DatasetResponse])
 async def get_datasets(skip: int = 0, limit: int = 100, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """
-    Get all datasets for the authenticated user.
+    Get all datasets for the authenticated user (Redis-cached for 60s).
     Supports pagination with skip and limit parameters.
     """
     try:
+        from app.cache.cache_service import CacheService
+        cached_list = CacheService.get_datasets_list(current_user.id, skip, limit)
+        if cached_list is not None:
+            return cached_list
+
         logger.info(f"Fetching datasets for user {current_user.id}")
         datasets = db.query(Dataset).filter(Dataset.user_id == current_user.id).order_by(Dataset.created_at.desc()).offset(skip).limit(limit).all()
         logger.info(f"Found {len(datasets)} datasets for user {current_user.id}")
         
-        # Convert to response format explicitly to catch any serialization issues
         result = []
         for dataset in datasets:
             try:
                 result.append(DatasetResponse.model_validate(dataset))
             except Exception as e:
                 logger.error(f"Failed to serialize dataset {dataset.id}: {e}")
-                # Skip this dataset but continue with others
                 continue
         
+        CacheService.set_datasets_list(
+            current_user.id, skip, limit,
+            [item.model_dump(mode="json") for item in result],
+            ttl_seconds=60,
+        )
         return result
     except Exception as e:
         logger.error(f"Error fetching datasets for user {current_user.id}: {e}", exc_info=True)
@@ -391,29 +610,238 @@ def get_dataset(dataset_id: int, db: Session = Depends(get_db), current_user: Us
     return dataset
 
 
-@router.get("/{dataset_id}/profile")
-def get_dataset_profile(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+class PrepareDatasetRequest(BaseModel):
+    dry_run: bool = False
+    rename_duplicate_columns: bool = True
+    normalize_whitespace_case: bool = False
+    parse_datetime_strings: bool = False
+    convert_numeric_strings: bool = False
+    invalid_numeric_strategy: str = "keep"
+    missing_strategy: str = "keep"
+    duplicate_strategy: str = "keep"
+    exclude_columns: List[str] = Field(default_factory=list)
+    cap_outliers_iqr: bool = False
+    name_suffix: str = Field(default=" (prepared)", max_length=64)
+
+
+def _load_dataset_frame(dataset: Dataset):
+    """Load an isolated read-only copy of a dataset's reference file."""
+    source_ref = dataset.source_filename
+    if not source_ref:
+        raise HTTPException(status_code=422, detail="Dataset source file is missing.")
+    if source_ref.startswith("http"):
+        ext = os.path.splitext(source_ref.split("?")[0])[-1] or ".csv"
+        tmp_path = cloud_storage.download_to_temp(source_ref, suffix=ext)
+        try:
+            return load_from_file(tmp_path).dataframe
+        finally:
+            if os.path.exists(tmp_path):
+                os.remove(tmp_path)
+    from app.tools.provenance import safe_resolve_local_source_path, ProvenanceValidationError
+    try:
+        safe_path = safe_resolve_local_source_path(source_ref)
+    except ProvenanceValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not os.path.exists(safe_path):
+        raise HTTPException(status_code=404, detail="Dataset file not found in storage.")
+    return load_from_file(safe_path).dataframe
+
+
+@router.get("/{dataset_id}/intelligence")
+def get_dataset_intelligence(
+    dataset_id: int,
+    intended_task: str = "synthetic_generation",
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Profile, qualify, and assess generator compatibility without modifying the original dataset."""
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
+
+    schema_data = dataset.schema_json if isinstance(dataset.schema_json, dict) else {}
+    eval_cfg = schema_data.get("evaluation_config") or {}
+    prov = schema_data.get("provenance") or {}
+    df = _load_dataset_frame(dataset)
+
+    from app.tools.dataset_intelligence import profile_dataset_intelligence
+    from app.tools.generator_compatibility import assess_generator_compatibility
+    from app.tools.dataset_qualifier import qualify_dataset
+
+    intelligence = profile_dataset_intelligence(
+        df,
+        target_column=eval_cfg.get("target_column"),
+        task_type=eval_cfg.get("task_type"),
+    )
+    compatibility = assess_generator_compatibility(intelligence)
+    qualification = qualify_dataset(
+        intelligence,
+        intended_task=intended_task,
+        target_column=eval_cfg.get("target_column"),
+        task_type=eval_cfg.get("task_type"),
+        provenance=prov,
+        generator_compatibility=compatibility,
+    )
+    return {
+        "dataset_id": dataset.id,
+        "dataset_name": dataset.name,
+        "provenance": prov,
+        "profile": intelligence,
+        "qualification": qualification,
+        "generator_compatibility": compatibility,
+    }
+
+
+@router.get("/{dataset_id}/compatibility")
+def get_dataset_compatibility(
+    dataset_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Return generator compatibility matrix for a dataset."""
+    result = get_dataset_intelligence(dataset_id=dataset_id, db=db, current_user=current_user)
+    return {
+        "dataset_id": result["dataset_id"],
+        "qualification_status": result["qualification"]["qualification_status"],
+        "generators": result["generator_compatibility"],
+    }
+
+
+@router.post("/{dataset_id}/prepare")
+async def prepare_dataset_version(
+    dataset_id: int,
+    request: PrepareDatasetRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """Create a separate prepared dataset version without ever overwriting the original.
+
+    Set `dry_run=true` to review the transformation manifest before persisting.
+    """
+    dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    from app.tools.data_preparation import PreparationConfig, fit_and_apply_preparation
+
+    df = await run_in_threadpool(_load_dataset_frame, dataset)
+    cfg = PreparationConfig(
+        rename_duplicate_columns=request.rename_duplicate_columns,
+        normalize_whitespace_case=request.normalize_whitespace_case,
+        parse_datetime_strings=request.parse_datetime_strings,
+        convert_numeric_strings=request.convert_numeric_strings,
+        invalid_numeric_strategy=request.invalid_numeric_strategy,
+        missing_strategy=request.missing_strategy,
+        duplicate_strategy=request.duplicate_strategy,
+        exclude_columns=request.exclude_columns,
+        cap_outliers_iqr=request.cap_outliers_iqr,
+    )
+    prepared_df, manifest, _stats = await run_in_threadpool(fit_and_apply_preparation, df, cfg)
+
+    if request.dry_run:
+        return {
+            "dry_run": True,
+            "original_dataset_id": dataset.id,
+            "manifest": manifest,
+        }
+
+    csv_bytes = prepared_df.to_csv(index=False).encode("utf-8")
+    file_id = str(uuid.uuid4())
+    try:
+        storage_ref = await run_in_threadpool(
+            cloud_storage.upload_file, csv_bytes, f"prepared/{dataset.id}/{file_id}", "synthetix"
+        )
+    except Exception as exc:
+        logger.error(f"Failed to upload prepared dataset: {exc}")
+        raise HTTPException(status_code=500, detail="File storage service is temporarily unavailable.")
+
+    orig_schema = dict(dataset.schema_json or {}) if isinstance(dataset.schema_json, dict) else {}
+    orig_prov = dict(orig_schema.get("provenance") or {})
+    new_name = (f"{dataset.name}{request.name_suffix}")[:255]
+    prepared_prov = build_provenance_metadata(
+        frame=prepared_df,
+        dataset_role=orig_prov.get("dataset_role", "reference"),
+        origin=orig_prov.get("origin", "user_upload"),
+        provenance_declaration=orig_prov.get("provenance_declaration", "unknown_provenance"),
+        upload_timestamp=datetime.now(timezone.utc).isoformat(),
+        reference_sha256=compute_bytes_sha256(csv_bytes),
+        extra_fields={
+            "dataset_name": new_name,
+            "dataset_purpose": "prepared_version",
+            "authenticity_status": orig_prov.get("authenticity_status", "user_declared_unverified"),
+            "parent_dataset_id": dataset.id,
+            "preparation_manifest": manifest,
+        },
+    )
+    profile = await run_in_threadpool(profile_dataset, prepared_df)
+    relationships = await run_in_threadpool(analyze_relationships, prepared_df)
+    from app.schemas.dataset import truncate_json_data
+    profile = truncate_json_data(profile, 1000, "Profile")
+    relationships = truncate_json_data(relationships, 1000, "Relationships")
+
+    new_ds = Dataset(
+        name=new_name,
+        source_type="prepared",
+        source_filename=storage_ref,
+        row_count=len(prepared_df),
+        column_count=len(prepared_df.columns),
+        prompt=dataset.prompt,
+        schema_json={
+            "evaluation_config": dict(orig_schema.get("evaluation_config") or {}),
+            "provenance": prepared_prov,
+            "preparation_manifest": manifest,
+        },
+        profile_json=profile,
+        relationships_json=relationships,
+        user_id=current_user.id,
+    )
+    db.add(new_ds)
+    db.commit()
+    db.refresh(new_ds)
+    from app.cache.cache_service import CacheService
+    CacheService.invalidate_user_datasets(current_user.id)
+    return {
+        "dry_run": False,
+        "original_dataset_id": dataset.id,
+        "prepared_dataset_id": new_ds.id,
+        "manifest": manifest,
+    }
+
+
+@router.get("/{dataset_id}/profile")
+def get_dataset_profile(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.cache.cache_service import CacheService
+    dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    cached = CacheService.get_dataset_profile(dataset_id)
+    if cached is not None:
+        return cached
     if not dataset.profile_json:
         raise HTTPException(status_code=404, detail="Profile not generated yet")
+    CacheService.set_dataset_profile(dataset_id, dataset.profile_json)
     return dataset.profile_json
 
 
 @router.get("/{dataset_id}/relationships")
 def get_dataset_relationships(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.cache.cache_service import CacheService
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
+    cached = CacheService.get_dataset_relationships(dataset_id)
+    if cached is not None:
+        return cached
     if not dataset.relationships_json:
         raise HTTPException(status_code=404, detail="Relationships not analyzed yet")
+    CacheService.set_dataset_relationships(dataset_id, dataset.relationships_json)
     return dataset.relationships_json
 
 
 @router.post("/{dataset_id}/generate")
 def generate_synthetic_data(
     dataset_id: int,
+    request: Optional[GenerateDatasetRequest] = None,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -434,13 +862,28 @@ def generate_synthetic_data(
                 detail="Source file is missing. Please re-upload the dataset.",
             )
 
+        # Allow existing workspace dataset selection to configure evaluation options
+        # without re-uploading or overwriting the reference dataset file itself.
+        if request is not None:
+            schema_data = dict(dataset.schema_json or {}) if isinstance(dataset.schema_json, dict) else {}
+            eval_cfg = dict(schema_data.get("evaluation_config") or {})
+            if request.evaluation_target is not None:
+                eval_cfg["target_column"] = request.evaluation_target.strip() or None
+            if request.evaluation_task is not None:
+                eval_cfg["task_type"] = request.evaluation_task
+            if request.evaluation_mode is not None:
+                eval_cfg["evaluation_mode"] = request.evaluation_mode
+            if request.acceptance_policy is not None:
+                eval_cfg["acceptance_policy"] = request.acceptance_policy
+            schema_data["evaluation_config"] = eval_cfg
+            dataset.schema_json = schema_data
+            if request.prompt is not None and request.prompt.strip():
+                dataset.prompt = request.prompt.strip()[:2000]
+            db.commit()
+            db.refresh(dataset)
+
         logger.info(f"Creating job for dataset {dataset_id} (name: {dataset.name})")
         
-        # Create Job with PENDING status — the polling worker thread (run_worker_thread
-        # in main.py) will pick this up within 5 seconds and execute it.
-        # We intentionally do NOT use BackgroundTasks here: Railway's proxy layer
-        # kills background tasks when the HTTP connection closes (30-60s), which would
-        # silently abort multi-minute generation jobs mid-run.
         job = Job(
             dataset_id=dataset.id,
             status=JobStatus.PENDING,
@@ -450,11 +893,16 @@ def generate_synthetic_data(
         db.add(job)
         db.commit()
         db.refresh(job)
+
+        from app.cache.cache_service import CacheService
+        from app.cache.job_queue import enqueue_job
+        CacheService.invalidate_job_status(job.id, dataset_id=dataset.id)
+        enqueue_job(job.id)
         
-        logger.info(f"✓ Job {job.id} created with PENDING status — worker will pick it up")
+        logger.info(f"✓ Job {job.id} created & pushed to Redis queue — worker woken immediately")
         logger.info("=" * 80)
 
-        return {"message": "Generation job started", "job_id": job.id}
+        return {"message": "Generation job started", "job_id": job.id, "reference_dataset_id": dataset.id}
     
     except HTTPException:
         raise
@@ -540,9 +988,10 @@ def delete_dataset(dataset_id: int, db: Session = Depends(get_db), current_user:
     db.delete(dataset)
     db.commit()
     
-    # Invalidate cache for this dataset
+    # Invalidate cache for this dataset and user list
     from app.cache.cache_service import CacheService
     CacheService.invalidate_dataset(dataset.id)
+    CacheService.invalidate_user_datasets(current_user.id)
     
     logger.info(f"Successfully deleted dataset {dataset.id} and all associated resources")
     

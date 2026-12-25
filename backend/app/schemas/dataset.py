@@ -44,8 +44,13 @@ def truncate_json_data(data: Optional[Dict[str, Any]], max_chars: int, name: str
         }
         return truncated
     
-    # Generic truncation - convert to string and cut
-    return json.loads(json_str[:max_chars - 3] + '...')
+    # Generic fallback - return a valid JSON summary instead of invalid truncated text
+    return {
+        "_truncated": True,
+        "original_chars": len(json_str),
+        "max_chars": max_chars,
+        "keys": list(data.keys())[:20],
+    }
 
 
 class DatasetBase(BaseModel):

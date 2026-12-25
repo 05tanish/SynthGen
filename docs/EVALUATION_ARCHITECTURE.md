@@ -1,61 +1,74 @@
-# SynthGen evaluation architecture
+# SynthGen evaluation architecture (v2)
 
-## Flow
+## End-to-end flow
 
 ```mermaid
 flowchart LR
-  API[Upload / prompt API] --> DB[(Dataset JSON metadata)]
+  API[Upload / prompt API] --> PROV[Provenance & schema fingerprint]
+  PROV --> DB[(Dataset JSON metadata)]
   API --> JOB[Generation job]
   JOB --> WORKER[Graph worker]
   WORKER --> GRAPH[LangGraph]
-  GRAPH --> GEN[Generator node]
-  GEN --> ART[Generated CSV artifact]
-  GEN --> META[Requested/actual model metadata]
-  ART --> EVAL[Evaluation node]
-  META --> EVAL
-  EVAL --> SCHEMA[Schema fidelity]
-  EVAL --> STAT[Statistical fidelity]
-  EVAL --> PRIV[Privacy-risk indicators]
-  EVAL --> ML[TRTR/TSTR utility]
-  SCHEMA --> REPORT[Structured EvaluationReport]
-  STAT --> REPORT
-  PRIV --> REPORT
-  ML --> REPORT
-  REPORT --> DB
-  ART --> PUBLISH[Existing artifact publication policy]
-  DB --> API2[Job API: generation and evaluation states]
-  API2 --> UI[EvaluationReportView]
+  GRAPH --> SPLIT[prepare_evaluation_split_node]
+  SPLIT --> PLAN[plan_generation_node]
+  PLAN --> GEN[generate_data_node]
+  GEN --> ART[Exact evaluated CSV artifact + SHA-256]
+  ART --> EVAL[evaluate_data_node]
+  EVAL --> SCHEMA[schema_fidelity]
+  EVAL --> DQ[data_quality]
+  EVAL --> STAT[statistical_fidelity]
+  EVAL --> PRIV[privacy_risk]
+  EVAL --> ML[ml_utility]
+  EVAL --> ROB[robustness_constraints]
+  EVAL --> EVID[evidently_drift internal]
+  SCHEMA --> POLICY[AcceptancePolicy]
+  DQ --> POLICY
+  STAT --> POLICY
+  PRIV --> POLICY
+  ML --> POLICY
+  ROB --> POLICY
+  POLICY --> REPORT[Structured EvaluationReport v2]
+  REPORT --> ROUTE{should_optimize}
+  ROUTE -->|COMPLETED + REJECTED + budget| OPT[optimize_plan_node]
+  OPT --> GEN
+  ROUTE -->|end| ATOMIC[Atomic DB commit: status + artifact + report]
+  ATOMIC --> API2[Job API]
+  API2 --> UI[EvaluationReportView + Recharts]
 ```
 
-## State boundaries
+## Key design guarantees
 
-- **Generation state** is still the job status and artifact path. A completed job means generation produced and published an artifact under existing product policy.
-- **Evaluation state** is stored in the report as `PENDING`, `RUNNING`, `COMPLETED`, `FAILED`, `INCOMPLETE`, or legacy `UNKNOWN`. A report without a successful evaluation cannot imply quality acceptance.
-- **Quality acceptance** is a separate nullable field. It remains `null` because the repository has not defined a defensible use-case-specific policy for combining the metric dimensions.
+1. **Leakage prevention (`strict_validation` vs `standard_reference`):** In `strict_validation` mode, `prepare_evaluation_split_node` splits reference data into training and untouched holdout partitions **before** any generator fitting or preprocessing runs. The generator fits exclusively on `train_data_path`. `holdout_data_path` is never read by `generate_data_node`.
+2. **Exact artifact integrity:** Row-count alignment occurs inside `generate_data_node` **before** saving and evaluating `synthetic_data_path`. `graph_worker.py` uploads the exact evaluated bytes (no post-evaluation resampling or deduplication) and records the SHA-256 digest.
+3. **Independent component envelopes:** Every customer-facing component (`schema_fidelity`, `data_quality`, `statistical_fidelity`, `privacy_risk`, `ml_utility`, `robustness_constraints`) runs independently and returns a `ComponentResult` with `status`, `metrics`, `interpretation`, `warnings`, `errors`, `limitations`, `execution_time_seconds`, `configuration`, and `metadata`. One component failing does not discard successful independent results.
+4. **Separate state axes:**
+   - `generation_status` — job execution lifecycle (`pending`, `running`, `completed`, `failed`, `cancelled`).
+   - `evaluation_status` — evaluation execution (`PENDING`, `RUNNING`, `COMPLETED`, `INCOMPLETE`, `FAILED`, `SKIPPED`, or legacy `UNKNOWN`).
+   - `acceptance_status` — explicit policy outcome (`ACCEPTED`, `REJECTED`, `UNDETERMINED`).
+5. **No universal composite score:** Dimensions remain separate. Acceptance uses explicit, configurable, use-case-aware `AcceptancePolicy` rules (`none`, `schema_conformance`, `general`, `privacy_sensitive`, `ml_development`, `custom`).
+6. **Reliable optimization loop:** `should_optimize` triggers only when `evaluation_status == COMPLETED`, `acceptance_status == REJECTED`, and `iteration < max_iterations`. Duplicate plan signatures and disabled slow models terminate cleanly. Every iteration is recorded in `iteration_history`, and `best_iteration` is chosen using a deterministic lexicographic objective.
+7. **Atomic persistence & cancellation:** `graph_worker.py` checks cancellation before running and before publishing, cleans up pre-split temp files in `finally`, and commits `status`, `synthetic_file_path`, and `evaluation_report_json` atomically in a single transaction.
 
-An evaluator exception is caught at the graph boundary and produces a `FAILED` report with the component and safe exception summary. A component that returns unavailable metrics makes the overall evaluation `INCOMPLETE`; its own details preserve metric-level reasons. The router does not optimize from a failed, incomplete, or undecided result.
+## Module map
 
-## Component modules
+| Component | Module |
+|---|---|
+| Schemas & contracts | `backend/app/schemas/evaluation.py` |
+| Provenance, identity guards & strict split | `backend/app/tools/provenance.py` |
+| Public benchmark registry & safe fetch | `backend/app/tools/benchmark_registry.py` |
+| Acceptance policy & ranking | `backend/app/tools/acceptance_policy.py` |
+| Schema fidelity | `backend/app/tools/schema_evaluator.py` |
+| Data quality | `backend/app/tools/data_quality_evaluator.py` |
+| Statistical fidelity | `backend/app/tools/statistical_evaluator.py` |
+| Privacy risk indicators | `backend/app/tools/privacy_checker.py` |
+| ML utility (TRTR/TSTR) | `backend/app/tools/ml_utility_evaluator.py` |
+| Robustness & constraints | `backend/app/tools/robustness_evaluator.py` |
+| Internal drift diagnostics | `backend/app/tools/evidently_evaluator.py` |
+| Graph orchestration | `backend/app/graph/{state,nodes,routers,workflow}.py` |
+| Worker persistence | `backend/app/workers/graph_worker.py` |
+| Frontend report & charts | `frontend/src/components/evaluation/EvaluationReportView.tsx` |
+| Frontend formatters | `frontend/src/lib/evaluationPresentation.mjs` |
 
-| Concern | Module | Contract |
-|---|---|---|
-| Structural schema | `backend/app/tools/schema_evaluator.py` | Status, validity, issue list, dimensions, per-column type/nullability checks |
-| Statistical fidelity | `backend/app/tools/statistical_evaluator.py` | No aggregate score; per-column metrics, relationship comparisons, config and limitations |
-| Privacy risk | `backend/app/tools/privacy_checker.py` | Exact match multiplicities and sampled raw mixed-type distances; no risk threshold or privacy score |
-| ML utility | `backend/app/tools/ml_utility_evaluator.py` | Explicit task; same real holdout for TRTR/TSTR; raw metrics and unsupported reasons |
-| Orchestration/report | `backend/app/graph/nodes.py`, `backend/app/schemas/evaluation.py` | Independent component results, execution metadata, explicit evaluation state |
-| Benchmark | `backend/scripts/run_evaluation_benchmarks.py` | One requested model per run record; failed runs are not relabeled as another model |
+## API and database compatibility
 
-## Data and API compatibility
-
-The report is persisted in the existing `jobs.evaluation_report_json` JSON field; no database column migration is required. New job API responses add `generation_status`, `artifact_available`, `evaluation_status`, and `quality_accepted`. Existing `status` remains the generation status for older clients.
-
-New reports retain legacy scalar fields (`statistical_score`, `privacy_score`, `ml_utility_score`, `overall_score`, and `passed`) as optional nullable fields so old frontend/client parsing does not fail. New reports do not calculate these scores. Historical reports with scalar fields but no `evaluation_status` are exposed by the API as `UNKNOWN`, and their prior `passed` value is not promoted to a current quality decision.
-
-Evaluation target/task are stored under `datasets.schema_json.evaluation_config`. This reuses an existing JSON field and requires no schema migration. Older datasets without that key receive an incomplete ML utility component until the user configures the task. Upload and prompt-generation APIs accept optional `evaluation_target` and `evaluation_task` values.
-
-## Operational boundaries
-
-The generation worker still enforces its outer workflow timeout. Privacy evaluation uses deterministic row sampling and chunked computation; schema/statistical comparisons operate over the input table; ML utility uses the real/synthetic row limits already enforced by the application. Per-metric cancellation, resource quotas, and hardware-memory measurement are not currently implemented. Benchmark runtime is recorded; memory usage is reported as unmeasured unless a future environment adds a supported resource sampler.
-
-No repository CI workflow was present in the inspected setup. A CI job was not added because the current backend test imports span the full application dependency graph, including the platform-sensitive SDV/PyTorch stack; that dependency installation and runtime must be made reliable before a CI result would be meaningful. Backend and frontend commands are listed in the methodology document.
+Zero database migrations are required. Provenance and evaluation configuration live inside `datasets.schema_json` (`provenance`, `evaluation_config`). Full v2 reports live inside `jobs.evaluation_report_json`. Legacy scalar fields (`statistical_score`, `privacy_score`, `ml_utility_score`, `overall_score`, `passed`) remain nullable for backward compatibility and are never fabricated. Internal `evidently_drift` diagnostics are stripped from customer-facing job API responses.

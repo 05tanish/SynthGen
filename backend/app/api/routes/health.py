@@ -10,11 +10,15 @@ import sys
 router = APIRouter()
 
 @router.get("/health")
-def health_check(db: Session = Depends(get_db)):
+def health_check(deep: bool = False):
     """
-    Comprehensive health check endpoint for monitoring service status.
-    Returns detailed status of all critical services.
+    Health check endpoint with Redis-cached DB status so external uptime monitors
+    do not keep serverless PostgreSQL (Neon) awake 24/7.
+    Pass `?deep=true` to force an immediate live database ping.
     """
+    from app.cache.cache_service import CacheService
+    from app.db.database import SessionLocal
+
     health_status = {
         "status": "healthy",
         "timestamp": datetime.utcnow().isoformat(),
@@ -27,18 +31,7 @@ def health_check(db: Session = Depends(get_db)):
         }
     }
 
-    # Check Database
-    try:
-        from sqlalchemy import text
-        result = db.execute(text("SELECT 1"))
-        result.fetchone()
-        health_status["services"]["database"] = "connected"
-    except Exception as e:
-        logger.error(f"Database health check failed: {e}")
-        health_status["services"]["database"] = "disconnected"
-        health_status["status"] = "degraded"
-
-    # Check Redis
+    # Check Redis first (zero DB compute cost)
     try:
         redis_client = get_redis_client()
         redis_client.ping()
@@ -46,11 +39,28 @@ def health_check(db: Session = Depends(get_db)):
     except Exception as e:
         logger.warning(f"Redis health check failed: {e}")
         health_status["services"]["redis"] = "disconnected"
-        # Redis failure is not critical, mark as degraded but operational
-        if health_status["status"] == "healthy":
-            health_status["status"] = "degraded"
+        health_status["status"] = "degraded"
 
-    # If database is down, mark as unhealthy (critical)
+    # Reuse cached DB status unless `?deep=true` (prevents uptime pings from burning Neon CU-hrs)
+    cached_db = None if deep else CacheService.get_health_db_status()
+    if cached_db in ("connected", "disconnected"):
+        health_status["services"]["database"] = cached_db
+        health_status["services"]["database_check_cached"] = True
+    else:
+        db = SessionLocal()
+        try:
+            from sqlalchemy import text
+            result = db.execute(text("SELECT 1"))
+            result.fetchone()
+            health_status["services"]["database"] = "connected"
+            CacheService.set_health_db_status("connected", ttl_seconds=settings.HEALTH_DB_CACHE_SECONDS)
+        except Exception as e:
+            logger.error(f"Database health check failed: {e}")
+            health_status["services"]["database"] = "disconnected"
+            CacheService.set_health_db_status("disconnected", ttl_seconds=60)
+        finally:
+            db.close()
+
     if health_status["services"]["database"] == "disconnected":
         health_status["status"] = "unhealthy"
 

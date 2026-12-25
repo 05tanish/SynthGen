@@ -11,51 +11,94 @@ import httpx
 router = APIRouter()
 
 
+def _public_evaluation_report(report):
+    """Hide internal Evidently diagnostics from customer-facing API responses."""
+    if not isinstance(report, dict):
+        return report
+    public_report = dict(report)
+    public_report.pop("evidently_details", None)
+    statuses = public_report.get("component_statuses")
+    if isinstance(statuses, dict):
+        public_report["component_statuses"] = {
+            key: value for key, value in statuses.items() if key != "evidently_drift"
+        }
+    return public_report
+
+
 def _evaluation_response_fields(job: Job) -> dict:
     report = job.evaluation_report_json
     generation_status = job.status.value.lower() if hasattr(job.status, 'value') else str(job.status).lower()
     if isinstance(report, dict):
         status = report.get("evaluation_status", "UNKNOWN")
+        acceptance_status = report.get("acceptance_status")
+        evaluation_mode = report.get("evaluation_mode")
+        provenance = report.get("provenance")
     elif generation_status in {"pending", "running"}:
         status = "PENDING"
+        acceptance_status = "UNDETERMINED"
+        evaluation_mode = None
+        provenance = None
     elif generation_status == "completed":
         status = "INCOMPLETE"
+        acceptance_status = "UNDETERMINED"
+        evaluation_mode = None
+        provenance = None
     else:
         status = "UNKNOWN"
+        acceptance_status = "UNDETERMINED"
+        evaluation_mode = None
+        provenance = None
     # Historical reports contain a `passed` field but no lifecycle status. Do
     # not reinterpret those old records as proof the current evaluation ran.
     quality_accepted = None
     if status == "COMPLETED":
-        quality_accepted = (report or {}).get("quality_accepted", (report or {}).get("passed"))
+        quality_accepted = (report or {}).get("quality_accepted")
+        if quality_accepted is None and "acceptance_status" not in (report or {}):
+            quality_accepted = (report or {}).get("passed")
+    if acceptance_status is None:
+        if quality_accepted is True:
+            acceptance_status = "ACCEPTED"
+        elif quality_accepted is False:
+            acceptance_status = "REJECTED"
+        else:
+            acceptance_status = "UNDETERMINED"
     return {
         "generation_status": generation_status,
         "artifact_available": bool(job.synthetic_file_path),
         "evaluation_status": status,
+        "acceptance_status": acceptance_status,
+        "evaluation_mode": evaluation_mode,
         "quality_accepted": quality_accepted,
+        "provenance": provenance,
     }
 
 @router.get("/{job_id}")
 def get_job_status(job_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
+    from app.cache.cache_service import CacheService
+
+    cached = CacheService.get_job_status(job_id)
+    if cached and cached.get("_user_id") == current_user.id:
+        return {k: v for k, v in cached.items() if k != "_user_id"}
+
     job = db.query(Job).filter(Job.id == job_id, Job.user_id == current_user.id).first()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
-    
-    # progress_percent column temporarily removed for backward compatibility
-    # Will return 0 until database migration is run
+
     progress = 0
-        
-    return {
+    payload = {
         "id": job.id,
         "dataset_id": job.dataset_id,
         "status": job.status.value.lower() if hasattr(job.status, 'value') else str(job.status).lower(),
         "current_step": job.current_step,
         "progress_percent": progress,
         "error_message": job.error_message,
-        "evaluation_report": job.evaluation_report_json,
+        "evaluation_report": _public_evaluation_report(job.evaluation_report_json),
         **_evaluation_response_fields(job),
         "created_at": job.created_at,
-        "updated_at": job.updated_at
+        "updated_at": job.updated_at,
     }
+    CacheService.set_job_status(job.id, {**payload, "_user_id": current_user.id})
+    return payload
 
 @router.get("/{job_id}/download")
 async def download_synthetic_data(job_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
@@ -111,6 +154,12 @@ async def download_synthetic_data(job_id: int, db: Session = Depends(get_db), cu
 def get_job_by_dataset(dataset_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     """Get the latest job for a given dataset. Used by History and Dataset detail pages."""
     from sqlalchemy import desc
+    from app.cache.cache_service import CacheService
+
+    cached = CacheService.get_latest_job_for_dataset(dataset_id)
+    if cached and cached.get("_user_id") == current_user.id:
+        return {k: v for k, v in cached.items() if k != "_user_id"}
+
     job = (
         db.query(Job)
         .filter(Job.dataset_id == dataset_id, Job.user_id == current_user.id)
@@ -119,17 +168,19 @@ def get_job_by_dataset(dataset_id: int, db: Session = Depends(get_db), current_u
     )
     if not job:
         raise HTTPException(status_code=404, detail="Generation job not found for this dataset")
-    return {
+    payload = {
         "id": job.id,
         "dataset_id": job.dataset_id,
         "status": job.status.value.lower() if hasattr(job.status, 'value') else str(job.status).lower(),
         "current_step": job.current_step,
         "error_message": job.error_message,
-        "evaluation_report": job.evaluation_report_json,
+        "evaluation_report": _public_evaluation_report(job.evaluation_report_json),
         **_evaluation_response_fields(job),
         "created_at": job.created_at,
         "updated_at": job.updated_at,
     }
+    CacheService.set_latest_job_for_dataset(dataset_id, {**payload, "_user_id": current_user.id})
+    return payload
 
 
 @router.post("/{job_id}/cancel")
@@ -160,7 +211,12 @@ def cancel_job(job_id: int, db: Session = Depends(get_db), current_user: User = 
     
     db.commit()
     db.refresh(job)
-    
+
+    from app.cache.cache_service import CacheService
+    from app.cache.job_queue import mark_job_cancelled
+    mark_job_cancelled(job.id)
+    CacheService.invalidate_job_status(job.id, dataset_id=job.dataset_id)
+
     logger.info(f"Job {job_id} cancelled by user {current_user.id}")
     
     return {
