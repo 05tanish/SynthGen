@@ -8,6 +8,7 @@ import { Spinner } from '../components/ui/Spinner';
 import { Download, ArrowLeft, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import EvaluationReportView from '../components/evaluation/EvaluationReportView';
 import DatasetAssessmentView from '../components/evaluation/DatasetAssessmentView';
+import { releaseStatusMeta } from '../lib/evaluationPresentation.mjs';
 
 interface DatasetInfo {
   id: number;
@@ -26,6 +27,11 @@ interface JobInfo {
   error_message?: string;
   evaluation_report?: Record<string, any> | null;
   evaluation_status?: string;
+  acceptance_status?: string;
+  policy_configured?: boolean | null;
+  release_status?: string;
+  eligible_for_release?: boolean;
+  release_reason?: string;
 }
 
 /** Normalize backend uppercase enum → lowercase for safe comparisons */
@@ -93,25 +99,27 @@ const DatasetDetail: React.FC = () => {
     return () => clearInterval(interval);
   }, [job]);
 
-  const handleDownload = async () => {
+  const handleDownload = async (inspectionOnly = false) => {
     if (!job || normalizeStatus(job.status) !== 'completed') return;
     setIsDownloading(true);
     try {
       const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE}/api/jobs/${job.id}/download`, {
+      const query = inspectionOnly ? '?allow_unapproved=true' : '';
+      const res = await axios.get(`${API_BASE}/api/jobs/${job.id}/download${query}`, {
         responseType: 'blob',
         headers: { Authorization: `Bearer ${token}` },
       });
       const url = window.URL.createObjectURL(new Blob([res.data]));
       const link = document.createElement('a');
       link.href = url;
-      link.setAttribute('download', `${(dataset?.name || 'dataset').replace(/[^a-z0-9]/gi, '_')}.csv`);
+      const suffix = inspectionOnly ? '_unapproved_inspection' : '';
+      link.setAttribute('download', `${(dataset?.name || 'dataset').replace(/[^a-z0-9]/gi, '_')}${suffix}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch {
-      alert('Unable to download file. Please try again or contact support if the issue persists.');
+    } catch (err: any) {
+      alert(err.response?.data?.detail?.message || err.response?.data?.detail || 'Unable to download file. Please try again or contact support if the issue persists.');
     } finally {
       setIsDownloading(false);
     }
@@ -168,6 +176,9 @@ const DatasetDetail: React.FC = () => {
 
   const jobStatusLower = normalizeStatus(job?.status);
   const canDownload = jobStatusLower === 'completed';
+  const isApproved = Boolean(job?.eligible_for_release);
+  const isPolicyBlocked = canDownload && Boolean(job?.policy_configured) && !isApproved;
+  const releaseMeta = releaseStatusMeta(job?.release_status, job?.policy_configured);
   const isActiveJob = jobStatusLower === 'running' || jobStatusLower === 'pending';
   const report = job?.evaluation_report;
 
@@ -193,13 +204,22 @@ const DatasetDetail: React.FC = () => {
         </div>
         <div style={{ display: 'flex', gap: '0.75rem' }}>
           <Button
-            onClick={handleDownload}
+            onClick={() => handleDownload(isPolicyBlocked)}
             disabled={!canDownload || isDownloading}
+            variant={isApproved ? 'primary' : 'secondary'}
             style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: canDownload ? 1 : 0.5 }}
-            title={canDownload ? 'Download CSV' : 'Dataset not ready for download'}
+            title={
+              !canDownload ? 'Dataset not ready for download'
+                : isPolicyBlocked ? 'Blocked by policy — download for inspection only'
+                  : isApproved ? 'Download policy-approved CSV'
+                    : 'Download unapproved CSV (no policy configured)'
+            }
           >
             {isDownloading ? <Spinner size="sm" /> : <Download size={16} />}
-            {isDownloading ? 'Downloading...' : 'Download CSV'}
+            {isDownloading ? 'Downloading...'
+              : isPolicyBlocked ? 'Download (Inspection Only)'
+                : isApproved ? 'Download Approved CSV'
+                  : 'Download CSV (Unapproved)'}
           </Button>
           <Button
             onClick={handleDelete}
@@ -241,9 +261,13 @@ const DatasetDetail: React.FC = () => {
                 {jobStatusLower === 'pending' ? 'Queued for processing...' : `Generating: ${job.current_step.replace(/_/g, ' ')}...`}
               </div>
             ) : jobStatusLower === 'completed' ? (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--success-color)', fontSize: '0.875rem' }}>
-                <CheckCircle2 size={18} />
-                Generation completed successfully. Download is ready.
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: isApproved ? 'var(--success-color)' : releaseMeta.color, fontSize: '0.875rem' }}>
+                {isApproved ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
+                <span>
+                  {isApproved
+                    ? 'Generation completed and artifact passed the configured quality policy (Approved for release).'
+                    : `Generation completed — ${releaseMeta.label}. ${job.release_reason || 'Artifact is not quality-approved.'}`}
+                </span>
               </div>
             ) : (
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--error-color)', fontSize: '0.875rem' }}>

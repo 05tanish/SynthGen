@@ -6,6 +6,7 @@ import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { Download, Eye, RefreshCw, CheckCircle2, Clock, XCircle, Database, Trash2 } from 'lucide-react';
+import { releaseStatusMeta } from '../lib/evaluationPresentation.mjs';
 
 interface Dataset {
   id: number;
@@ -19,8 +20,12 @@ interface Dataset {
 
 interface JobSummary {
   id: number;
-  status: string;       // Backend returns uppercase: COMPLETED, FAILED, RUNNING, PENDING
+  status: string;       // Backend returns lowercase: completed, failed, running, pending
   current_step: string;
+  release_status?: string;
+  eligible_for_release?: boolean;
+  policy_configured?: boolean | null;
+  acceptance_status?: string;
 }
 
 /** Normalize backend uppercase enum → lowercase for safe comparisons */
@@ -88,7 +93,9 @@ const History: React.FC = () => {
     setDownloadingId(datasetId);
     try {
       const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE}/api/jobs/${job.id}/download`, {
+      const allowInspection = Boolean(job.policy_configured) && !job.eligible_for_release;
+      const query = allowInspection ? '?allow_unapproved=true' : '';
+      const res = await axios.get(`${API_BASE}/api/jobs/${job.id}/download${query}`, {
         responseType: 'blob',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -96,13 +103,14 @@ const History: React.FC = () => {
       const link = document.createElement('a');
       link.href = url;
       const dataset = datasets.find(d => d.id === datasetId);
-      link.setAttribute('download', `${(dataset?.name || 'dataset').replace(/[^a-z0-9]/gi, '_')}.csv`);
+      const suffix = allowInspection ? '_unapproved_inspection' : '';
+      link.setAttribute('download', `${(dataset?.name || 'dataset').replace(/[^a-z0-9]/gi, '_')}${suffix}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-    } catch {
-      alert('Unable to download dataset. Please try again.');
+    } catch (err: any) {
+      alert(err.response?.data?.detail?.message || err.response?.data?.detail || 'Unable to download dataset. Please try again.');
     } finally {
       setDownloadingId(null);
     }
@@ -236,16 +244,23 @@ const History: React.FC = () => {
                       </td>
                       <td style={{ padding: '0.875rem 1rem' }}>
                         {job ? (
-                          <span style={{
-                            display: 'inline-flex', alignItems: 'center', gap: '0.375rem',
-                            fontSize: '0.8125rem',
-                            color: st === 'completed' ? 'var(--success-color)'
-                              : st === 'failed' || st === 'cancelled' ? 'var(--error-color)'
-                              : 'var(--warning-color)',
-                          }}>
-                            {STATUS_ICONS[st] || <Clock size={14} />}
-                            {STATUS_LABELS[st] || st}
-                          </span>
+                          (() => {
+                            const rMeta = releaseStatusMeta(job.release_status, job.policy_configured);
+                            const approved = Boolean(job.eligible_for_release);
+                            const color = st === 'completed'
+                              ? (approved ? 'var(--success-color)' : rMeta.color)
+                              : st === 'failed' || st === 'cancelled'
+                                ? 'var(--error-color)'
+                                : 'var(--warning-color)';
+                            return (
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem', fontSize: '0.8125rem', color }}>
+                                {st === 'completed'
+                                  ? (approved ? <CheckCircle2 size={14} color="var(--success-color)" /> : <Clock size={14} color={rMeta.color} />)
+                                  : (STATUS_ICONS[st] || <Clock size={14} />)}
+                                {st === 'completed' ? (approved ? 'Approved' : rMeta.label) : (STATUS_LABELS[st] || st)}
+                              </span>
+                            );
+                          })()
                         ) : (
                           <span style={{ fontSize: '0.8125rem', color: 'var(--text-muted)' }}>—</span>
                         )}
