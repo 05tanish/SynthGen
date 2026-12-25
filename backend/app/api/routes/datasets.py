@@ -23,17 +23,25 @@ from app.core.logging import logger
 router = APIRouter()
 
 
+from datetime import datetime, timezone
+from app.tools.provenance import build_provenance_metadata
+
 @router.post("/upload", response_model=DatasetResponse)
 async def upload_dataset(
     file: UploadFile = File(...),
     prompt: Optional[str] = Form(None, max_length=2000),
     evaluation_target: Optional[str] = Form(None, max_length=255),
     evaluation_task: Optional[str] = Form(None),
+    evaluation_mode: Optional[str] = Form(None),
+    acceptance_policy: Optional[str] = Form(None),
+    provenance_declaration: Optional[str] = Form(None, max_length=255),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     if evaluation_task and evaluation_task not in {"classification", "regression"}:
         raise HTTPException(status_code=400, detail="evaluation_task must be classification or regression")
+    if evaluation_mode and evaluation_mode not in {"standard_reference", "strict_validation"}:
+        raise HTTPException(status_code=400, detail="evaluation_mode must be standard_reference or strict_validation")
     # Validate prompt length if provided
     if prompt and len(prompt) > 2000:
         raise HTTPException(status_code=400, detail="Prompt exceeds 2,000 character limit")
@@ -121,6 +129,14 @@ async def upload_dataset(
                 detail="File upload failed. Please try again later."
             )
 
+        provenance_meta = build_provenance_metadata(
+            frame=loaded_data.dataframe,
+            dataset_role="reference",
+            origin="user_upload",
+            provenance_declaration=(provenance_declaration.strip() if provenance_declaration else "unknown_provenance"),
+            upload_timestamp=datetime.now(timezone.utc).isoformat(),
+            evaluation_mode=evaluation_mode or "standard_reference",
+        )
         db_dataset = Dataset(
             name=file.filename,
             source_type="upload",
@@ -128,10 +144,15 @@ async def upload_dataset(
             row_count=final_row_count,
             column_count=loaded_data.column_count,
             prompt=prompt,
-            schema_json={"evaluation_config": {
-                "target_column": evaluation_target.strip() if evaluation_target else None,
-                "task_type": evaluation_task,
-            }},
+            schema_json={
+                "evaluation_config": {
+                    "target_column": evaluation_target.strip() if evaluation_target else None,
+                    "task_type": evaluation_task,
+                    "evaluation_mode": evaluation_mode or "standard_reference",
+                    "acceptance_policy": acceptance_policy.strip() if acceptance_policy else None,
+                },
+                "provenance": provenance_meta,
+            },
             profile_json=profile,
             relationships_json=relationships,
             user_id=current_user.id,
@@ -163,12 +184,22 @@ class PromptGenerationRequest(BaseModel):
     format: str = "CSV"    # Output format (future use)
     evaluation_target: Optional[str] = Field(default=None, max_length=255)
     evaluation_task: Optional[str] = None
+    evaluation_mode: Optional[str] = None
+    acceptance_policy: Optional[str] = None
+    provenance_declaration: Optional[str] = Field(default=None, max_length=255)
 
     @field_validator("evaluation_task")
     @classmethod
     def validate_evaluation_task(cls, value):
         if value is not None and value not in {"classification", "regression"}:
             raise ValueError("evaluation_task must be classification or regression")
+        return value
+
+    @field_validator("evaluation_mode")
+    @classmethod
+    def validate_evaluation_mode(cls, value):
+        if value is not None and value not in {"standard_reference", "strict_validation"}:
+            raise ValueError("evaluation_mode must be standard_reference or strict_validation")
         return value
 
     @field_validator("evaluation_target")
@@ -291,6 +322,14 @@ async def generate_from_prompt(
                 enriched_prompt = enriched_prompt[:2000]
             
             logger.info("Creating dataset record in database...")
+            provenance_meta = build_provenance_metadata(
+                frame=loaded_data.dataframe,
+                dataset_role="reference",
+                origin="prompt_seed",
+                provenance_declaration=request.provenance_declaration or "llm_generated_seed",
+                upload_timestamp=datetime.now(timezone.utc).isoformat(),
+                evaluation_mode=request.evaluation_mode or "standard_reference",
+            )
             db_dataset = Dataset(
                 name=f"Generated: {request.prompt[:40]}...",
                 source_type="prompt",
@@ -298,10 +337,15 @@ async def generate_from_prompt(
                 row_count=request.row_count,
                 column_count=loaded_data.column_count,
                 prompt=enriched_prompt,
-                schema_json={"evaluation_config": {
-                    "target_column": request.evaluation_target,
-                    "task_type": request.evaluation_task,
-                }},
+                schema_json={
+                    "evaluation_config": {
+                        "target_column": request.evaluation_target,
+                        "task_type": request.evaluation_task,
+                        "evaluation_mode": request.evaluation_mode or "standard_reference",
+                        "acceptance_policy": request.acceptance_policy,
+                    },
+                    "provenance": provenance_meta,
+                },
                 profile_json=profile,
                 relationships_json=relationships,
                 user_id=current_user.id,

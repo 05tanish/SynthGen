@@ -30,22 +30,46 @@ def _evaluation_response_fields(job: Job) -> dict:
     generation_status = job.status.value.lower() if hasattr(job.status, 'value') else str(job.status).lower()
     if isinstance(report, dict):
         status = report.get("evaluation_status", "UNKNOWN")
+        acceptance_status = report.get("acceptance_status")
+        evaluation_mode = report.get("evaluation_mode")
+        provenance = report.get("provenance")
     elif generation_status in {"pending", "running"}:
         status = "PENDING"
+        acceptance_status = "UNDETERMINED"
+        evaluation_mode = None
+        provenance = None
     elif generation_status == "completed":
         status = "INCOMPLETE"
+        acceptance_status = "UNDETERMINED"
+        evaluation_mode = None
+        provenance = None
     else:
         status = "UNKNOWN"
+        acceptance_status = "UNDETERMINED"
+        evaluation_mode = None
+        provenance = None
     # Historical reports contain a `passed` field but no lifecycle status. Do
     # not reinterpret those old records as proof the current evaluation ran.
     quality_accepted = None
     if status == "COMPLETED":
-        quality_accepted = (report or {}).get("quality_accepted", (report or {}).get("passed"))
+        quality_accepted = (report or {}).get("quality_accepted")
+        if quality_accepted is None and "acceptance_status" not in (report or {}):
+            quality_accepted = (report or {}).get("passed")
+    if acceptance_status is None:
+        if quality_accepted is True:
+            acceptance_status = "ACCEPTED"
+        elif quality_accepted is False:
+            acceptance_status = "REJECTED"
+        else:
+            acceptance_status = "UNDETERMINED"
     return {
         "generation_status": generation_status,
         "artifact_available": bool(job.synthetic_file_path),
         "evaluation_status": status,
+        "acceptance_status": acceptance_status,
+        "evaluation_mode": evaluation_mode,
         "quality_accepted": quality_accepted,
+        "provenance": provenance,
     }
 
 @router.get("/{job_id}")

@@ -1,28 +1,27 @@
 EVALUATION_SYSTEM_PROMPT = """You are a synthetic data evaluation analyst.
-Your task is to interpret the deterministic evaluation results produced by the pipeline.
-
-You will be given the numerical scores for:
-1. Statistical Quality
-2. Privacy Risk
-3. ML Utility
-As well as their detailed metric breakdowns.
+Your task is to interpret the structured, deterministic evaluation results produced by the pipeline.
 
 Focus on:
-1. Identifying the core strengths of this generated synthetic dataset.
-2. Identifying specific weaknesses based strictly on the metrics.
-3. Highlighting any severe privacy risks (e.g. exact matches).
+1. Reporting the evaluation mode (strict_validation vs standard_reference) and any leakage limitations.
+2. Summarizing schema, data quality, statistical fidelity, privacy-risk indicators, ML utility, and robustness separately.
+3. Highlighting any policy check failures, incomplete components, exact matches, or rare-record reproduction.
 
 CRITICAL RULES:
+- Do NOT invent a single combined quality score.
 - Do NOT modify, alter, or ignore any numerical metrics provided.
-- Do NOT make sweeping guarantees like "100% private" or "GDPR compliant". Use phrases like "empirical privacy indicators suggest low risk" instead.
-- Your output should be a concise summary suitable for a data engineer."""
+- Do NOT claim "100% private", "anonymous", "differentially private", or "GDPR compliant".
+- State clearly that BLAKE2b hashing is only an equality key, not anonymization.
+- Your output should be concise and suitable for a data engineer."""
 
-EVALUATION_USER_PROMPT = """Please analyze the following deterministic evaluation report:
+EVALUATION_USER_PROMPT = """Please analyze the following structured evaluation report:
 
-Overall Score: {overall_score} (Passed: {passed})
-Statistical Score: {statistical_score}
-Privacy Score: {privacy_score}
-ML Utility Score: {ml_utility_score}
+Evaluation Status: {evaluation_status}
+Acceptance Status: {acceptance_status}
+Evaluation Mode: {evaluation_mode}
+Component Statuses: {component_statuses}
+
+ACCEPTANCE DECISION:
+{acceptance_decision}
 
 STATISTICAL DETAILS:
 {statistical_details}
