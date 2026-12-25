@@ -95,7 +95,10 @@ def test_api_exposes_generation_and_evaluation_states_separately():
         "generation_status": "completed",
         "artifact_available": True,
         "evaluation_status": "FAILED",
+        "acceptance_status": "UNDETERMINED",
+        "evaluation_mode": None,
         "quality_accepted": None,
+        "provenance": None,
     }
 
 
