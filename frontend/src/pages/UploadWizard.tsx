@@ -30,6 +30,8 @@ const Generate: React.FC = () => {
   const [format, setFormat] = useState('CSV');
   const [evaluationTarget, setEvaluationTarget] = useState('');
   const [evaluationTask, setEvaluationTask] = useState('');
+  const [evaluationMode, setEvaluationMode] = useState('strict_validation');
+  const [acceptancePolicy, setAcceptancePolicy] = useState('none');
   const [genStatus, setGenStatus] = useState<GenerationStatus>('idle');
   const [error, setError] = useState('');
   const [jobId, setJobId] = useState<number | null>(null);
@@ -121,6 +123,8 @@ const Generate: React.FC = () => {
         formData.append('prompt', generationPrompt);
         if (evaluationTarget.trim()) formData.append('evaluation_target', evaluationTarget.trim());
         if (evaluationTask) formData.append('evaluation_task', evaluationTask);
+        formData.append('evaluation_mode', evaluationMode);
+        if (acceptancePolicy && acceptancePolicy !== 'none') formData.append('acceptance_policy', acceptancePolicy);
         const uploadRes = await axios.post(`${API_BASE}/api/datasets/upload`, formData);
         const datasetId = uploadRes.data.id;
         const genRes = await axios.post(`${API_BASE}/api/datasets/${datasetId}/generate`);
@@ -132,6 +136,8 @@ const Generate: React.FC = () => {
           format,
           evaluation_target: evaluationTarget.trim() || null,
           evaluation_task: evaluationTask || null,
+          evaluation_mode: evaluationMode,
+          acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
         });
         newJobId = genRes.data.job_id;
       }
@@ -461,6 +467,25 @@ const Generate: React.FC = () => {
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.8125rem' }}>
             ML utility is reported as unavailable until both fields identify a prediction task.
           </p>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+              <label className="input-label">Evaluation mode</label>
+              <select className="input-control" value={evaluationMode} onChange={(e) => setEvaluationMode(e.target.value)}>
+                <option value="strict_validation">Strict validation (split before training)</option>
+                <option value="standard_reference">Standard reference comparison</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+              <label className="input-label">Acceptance policy (optional)</label>
+              <select className="input-control" value={acceptancePolicy} onChange={(e) => setAcceptancePolicy(e.target.value)}>
+                <option value="none">No policy (report only)</option>
+                <option value="general">General</option>
+                <option value="schema_conformance">Schema conformance</option>
+                <option value="privacy_sensitive">Privacy sensitive</option>
+                <option value="ml_development">ML development</option>
+              </select>
+            </div>
+          </div>
         </CardContent>
       </Card>
 

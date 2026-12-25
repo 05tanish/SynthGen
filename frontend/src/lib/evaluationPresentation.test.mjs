@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { evaluationSummary, metricText, qualityDecisionText } from './evaluationPresentation.mjs';
+import {
+  buildCorrelationChartData,
+  buildMlComparisonChartData,
+  evaluationModeLabel,
+  evaluationSummary,
+  metricText,
+  qualityDecisionText,
+  shortHash,
+} from './evaluationPresentation.mjs';
 
 test('zero remains a measured zero and missing values remain unavailable', () => {
   assert.equal(metricText(0), '0');
@@ -60,4 +68,33 @@ test('historical scores are shown only when actually stored', () => {
     ['Privacy score', '0.72'],
     ['Overall score', '0.4'],
   ]);
+});
+
+test('v2 presentation helpers handle acceptance status, modes, hashes, and charts', () => {
+  assert.equal(qualityDecisionText('COMPLETED', false, 'REJECTED'), 'Not accepted');
+  assert.equal(qualityDecisionText('COMPLETED', null, 'UNDETERMINED'), 'Undetermined');
+  assert.equal(evaluationModeLabel('strict_validation'), 'Strict validation (split before training)');
+  assert.equal(shortHash('abcdef1234567890', 8), 'abcdef12…');
+
+  const corr = buildCorrelationChartData({
+    relationships: [
+      { status: 'COMPLETED', columns: ['a', 'b'], real_value: 0.9, synthetic_value: 0.2, absolute_difference: 0.7, method: 'pearson_correlation' },
+    ],
+  });
+  assert.equal(corr.length, 1);
+  assert.equal(corr[0].pair, 'a vs b');
+
+  const ml = buildMlComparisonChartData({
+    status: 'COMPLETED',
+    task: 'classification',
+    metrics: {
+      TRTR: { accuracy: 0.9, precision_weighted: 0.9, recall_weighted: 0.9, f1_weighted: 0.9 },
+      TSTR: { accuracy: 0.8, precision_weighted: 0.8, recall_weighted: 0.8, f1_weighted: 0.8 },
+      pr_auc: {
+        TRTR: { status: 'COMPLETED', value: 0.92 },
+        TSTR: { status: 'COMPLETED', value: 0.81 },
+      },
+    },
+  });
+  assert.equal(ml.some((row) => row.metric === 'PR-AUC'), true);
 });

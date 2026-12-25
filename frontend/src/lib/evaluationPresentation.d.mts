@@ -1,5 +1,19 @@
 export function metricText(value: unknown): string;
-export function qualityDecisionText(evaluationStatus: string | undefined, accepted: boolean | null | undefined): string;
+export function qualityDecisionText(
+  evaluationStatus?: string | null,
+  accepted?: boolean | null,
+  acceptanceStatus?: string | null,
+): string;
+export function evaluationModeLabel(mode?: string | null): string;
+export function shortHash(value?: string | null, length?: number): string;
+export function componentStatusColor(status?: string | null): string;
+export function buildCorrelationChartData(
+  statisticalDetails?: Record<string, any>,
+  limit?: number,
+): Array<{ pair: string; reference: number; synthetic: number; method: string; absDiff: number }>;
+export function buildMlComparisonChartData(
+  mlDetails?: Record<string, any>,
+): Array<{ metric: string; reference: number; synthetic: number }>;
 export function evaluationSummary(report?: Record<string, any>): {
   available: boolean;
   legacy?: boolean;
