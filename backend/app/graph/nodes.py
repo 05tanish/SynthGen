@@ -17,6 +17,7 @@ from app.tools.statistical_evaluator import evaluate_statistical_quality
 from app.tools.schema_evaluator import evaluate_schema_fidelity
 from app.tools.privacy_checker import evaluate_privacy_risk
 from app.tools.ml_utility_evaluator import evaluate_ml_utility
+from app.tools.evidently_evaluator import evaluate_with_evidently
 from app.schemas.evaluation import EvaluationReport, EvaluationStatus
 from app.core.logging import logger
 
@@ -268,12 +269,14 @@ def evaluate_data_node(state: GraphState) -> GraphState:
             "statistical_fidelity": "NOT_RUN",
             "privacy_risk": "NOT_RUN",
             "ml_utility": "NOT_RUN",
+            "evidently_drift": "NOT_RUN",
         }
         component_key = {
             "schema": "schema_fidelity",
             "statistical": "statistical_fidelity",
             "privacy": "privacy_risk",
             "ml_utility": "ml_utility",
+            "evidently": "evidently_drift",
         }.get(failed_component)
         if component_key:
             component_statuses[component_key] = "FAILED"
@@ -323,7 +326,7 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     evaluation_config = state.get("evaluation_config") or {}
     component_errors = []
 
-    def evaluate_component(name, evaluator):
+    def evaluate_component(name, evaluator, *, internal_only=False):
         state["evaluation_component"] = name
         try:
             return evaluator()
@@ -333,11 +336,12 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
                 "message": str(exc)[:500],
                 "exception_type": type(exc).__name__,
             }
-            component_errors.append(error)
+            if not internal_only:
+                component_errors.append(error)
             logger.error(f"{name} evaluation failed: {exc}", exc_info=True)
             return {
                 "status": "FAILED",
-                "errors": [error],
+                "errors": [error] if not internal_only else [],
                 "limitations": [f"{name} metrics were not produced because evaluation raised an exception."],
             }
 
@@ -365,6 +369,9 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
             random_seed=int(evaluation_config.get("random_seed", 42)),
         ),
     )
+    evidently_result = evaluate_component(
+        "evidently", lambda: evaluate_with_evidently(real_df, synth_df), internal_only=True
+    )
     state.pop("evaluation_component", None)
 
     # Components remain independent. No weighted aggregate is calculated from
@@ -375,12 +382,13 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         "statistical_fidelity": stat_result.get("status", "UNKNOWN"),
         "privacy_risk": priv_result.get("status", "UNKNOWN"),
         "ml_utility": ml_result.get("status", "UNKNOWN"),
+        "evidently_drift": evidently_result.get("status", "UNKNOWN"),
     }
     evaluation_status = (
         EvaluationStatus.FAILED.value
         if component_errors
         else EvaluationStatus.INCOMPLETE.value
-        if any(status in {"INCOMPLETE", "FAILED"} for status in component_statuses.values())
+        if any(status in {"INCOMPLETE", "FAILED"} for key, status in component_statuses.items() if key != "evidently_drift")
         else EvaluationStatus.COMPLETED.value
     )
     for result in (schema_result, stat_result, priv_result, ml_result):
@@ -390,7 +398,7 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     dependency_versions = {}
     try:
         from importlib.metadata import version
-        for package in ("pandas", "numpy", "scipy", "scikit-learn", "sdv"):
+        for package in ("pandas", "numpy", "scipy", "scikit-learn", "sdv", "evidently"):
             try:
                 dependency_versions[package] = version(package)
             except Exception:
@@ -425,6 +433,7 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         schema_details=schema_result,
         privacy_details=priv_result,
         ml_utility_details=ml_result,
+        evidently_details=evidently_result,
         component_statuses=component_statuses,
         errors=component_errors,
         execution_metadata=execution_metadata,

@@ -11,6 +11,20 @@ import httpx
 router = APIRouter()
 
 
+def _public_evaluation_report(report):
+    """Hide internal Evidently diagnostics from customer-facing API responses."""
+    if not isinstance(report, dict):
+        return report
+    public_report = dict(report)
+    public_report.pop("evidently_details", None)
+    statuses = public_report.get("component_statuses")
+    if isinstance(statuses, dict):
+        public_report["component_statuses"] = {
+            key: value for key, value in statuses.items() if key != "evidently_drift"
+        }
+    return public_report
+
+
 def _evaluation_response_fields(job: Job) -> dict:
     report = job.evaluation_report_json
     generation_status = job.status.value.lower() if hasattr(job.status, 'value') else str(job.status).lower()
@@ -51,7 +65,7 @@ def get_job_status(job_id: int, db: Session = Depends(get_db), current_user: Use
         "current_step": job.current_step,
         "progress_percent": progress,
         "error_message": job.error_message,
-        "evaluation_report": job.evaluation_report_json,
+        "evaluation_report": _public_evaluation_report(job.evaluation_report_json),
         **_evaluation_response_fields(job),
         "created_at": job.created_at,
         "updated_at": job.updated_at
@@ -125,7 +139,7 @@ def get_job_by_dataset(dataset_id: int, db: Session = Depends(get_db), current_u
         "status": job.status.value.lower() if hasattr(job.status, 'value') else str(job.status).lower(),
         "current_step": job.current_step,
         "error_message": job.error_message,
-        "evaluation_report": job.evaluation_report_json,
+        "evaluation_report": _public_evaluation_report(job.evaluation_report_json),
         **_evaluation_response_fields(job),
         "created_at": job.created_at,
         "updated_at": job.updated_at,

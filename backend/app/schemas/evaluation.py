@@ -35,3 +35,4 @@ class EvaluationReport(BaseModel):
     schema_details: Dict[str, Any] = Field(default_factory=dict)
     privacy_details: Dict[str, Any] = Field(default_factory=dict)
     ml_utility_details: Dict[str, Any] = Field(default_factory=dict)
+    evidently_details: Dict[str, Any] = Field(default_factory=dict)

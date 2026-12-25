@@ -17,6 +17,7 @@ flowchart LR
   EVAL --> STAT[Statistical fidelity]
   EVAL --> PRIV[Privacy-risk indicators]
   EVAL --> ML[TRTR/TSTR utility]
+  EVAL --> EVID[Evidently AI data drift]
   SCHEMA --> REPORT[Structured EvaluationReport]
   STAT --> REPORT
   PRIV --> REPORT
@@ -41,6 +42,7 @@ An evaluator exception is caught at the graph boundary and produces a `FAILED` r
 |---|---|---|
 | Structural schema | `backend/app/tools/schema_evaluator.py` | Status, validity, issue list, dimensions, per-column type/nullability checks |
 | Statistical fidelity | `backend/app/tools/statistical_evaluator.py` | No aggregate score; per-column metrics, relationship comparisons, config and limitations |
+| Distribution drift | `backend/app/tools/evidently_evaluator.py` | Evidently `DataDriftPreset`, comparing synthetic data as current against real data as reference; raw metric/test results and limitations |
 | Privacy risk | `backend/app/tools/privacy_checker.py` | Exact match multiplicities and sampled raw mixed-type distances; no risk threshold or privacy score |
 | ML utility | `backend/app/tools/ml_utility_evaluator.py` | Explicit task; same real holdout for TRTR/TSTR; raw metrics and unsupported reasons |
 | Orchestration/report | `backend/app/graph/nodes.py`, `backend/app/schemas/evaluation.py` | Independent component results, execution metadata, explicit evaluation state |
@@ -49,6 +51,8 @@ An evaluator exception is caught at the graph boundary and produces a `FAILED` r
 ## Data and API compatibility
 
 The report is persisted in the existing `jobs.evaluation_report_json` JSON field; no database column migration is required. New job API responses add `generation_status`, `artifact_available`, `evaluation_status`, and `quality_accepted`. Existing `status` remains the generation status for older clients.
+
+Evidently drift results are retained in the persisted report for internal diagnostics and are removed from customer-facing job API responses. Evidently failures do not change the customer-facing evaluation lifecycle status.
 
 New reports retain legacy scalar fields (`statistical_score`, `privacy_score`, `ml_utility_score`, `overall_score`, and `passed`) as optional nullable fields so old frontend/client parsing does not fail. New reports do not calculate these scores. Historical reports with scalar fields but no `evaluation_status` are exposed by the API as `UNKNOWN`, and their prior `passed` value is not promoted to a current quality decision.
 

@@ -44,12 +44,14 @@ def test_complete_pipeline_persists_component_results_without_an_aggregate_score
     assert result["evaluation_status"] == "COMPLETED"
     assert result["quality_accepted"] is None
     assert set(report["component_statuses"]) == {
-        "schema_fidelity", "statistical_fidelity", "privacy_risk", "ml_utility"
+        "schema_fidelity", "statistical_fidelity", "privacy_risk", "ml_utility", "evidently_drift"
     }
     assert report["schema_details"]["valid"] is True
     assert "wasserstein_distance" in report["statistical_details"]["columns"]["signal"]
     assert "exact_match" in report["privacy_details"]["metrics"]
     assert "TRTR" in report["ml_utility_details"]["metrics"]
+    assert report["evidently_details"]["provider"] == "Evidently AI"
+    assert report["evidently_details"]["status"] == "COMPLETED"
     assert report["overall_score"] is None
     json.dumps(report, allow_nan=False)
     validated = EvaluationReport.model_validate(report)
