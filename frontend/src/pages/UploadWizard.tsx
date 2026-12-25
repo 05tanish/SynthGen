@@ -69,9 +69,11 @@ const Generate: React.FC = () => {
   // Public benchmark registry state
   const [benchmarks, setBenchmarks] = useState<BenchmarkItem[]>([]);
   const [selectedBenchmarkId, setSelectedBenchmarkId] = useState('');
+  const [benchmarkQuery, setBenchmarkQuery] = useState('');
   // Existing workspace datasets state
   const [workspaceDatasets, setWorkspaceDatasets] = useState<WorkspaceDataset[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<number | null>(null);
+  const [workspaceQuery, setWorkspaceQuery] = useState('');
   const [genStatus, setGenStatus] = useState<GenerationStatus>('idle');
   const [error, setError] = useState('');
   const [jobId, setJobId] = useState<number | null>(null);
@@ -417,8 +419,21 @@ const Generate: React.FC = () => {
             <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
               Verified public sources with documented licenses, citations, checksums, and strict 3-way split isolation. Optional for ordinary workflows.
             </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-              {benchmarks.map((b) => {
+            <Input
+              label="Search benchmarks"
+              type="text"
+              value={benchmarkQuery}
+              onChange={(e) => setBenchmarkQuery(e.target.value)}
+              placeholder="Filter by name, provider (UCI, OpenML, World Bank), or task..."
+            />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '320px', overflowY: 'auto' }}>
+              {benchmarks
+                .filter((b) => {
+                  const q = benchmarkQuery.trim().toLowerCase();
+                  if (!q) return true;
+                  return `${b.name} ${b.source} ${b.description} ${b.task_type || ''} ${b.license}`.toLowerCase().includes(q);
+                })
+                .map((b) => {
                 const active = selectedBenchmarkId === b.benchmark_id;
                 return (
                   <div
@@ -466,8 +481,22 @@ const Generate: React.FC = () => {
             {workspaceDatasets.length === 0 ? (
               <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No datasets in your workspace yet.</p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto' }}>
-                {workspaceDatasets.map((d) => {
+              <>
+                <Input
+                  label="Search workspace datasets"
+                  type="text"
+                  value={workspaceQuery}
+                  onChange={(e) => setWorkspaceQuery(e.target.value)}
+                  placeholder="Filter by dataset name or source..."
+                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto' }}>
+                {workspaceDatasets
+                  .filter((d) => {
+                    const q = workspaceQuery.trim().toLowerCase();
+                    if (!q) return true;
+                    return `${d.name} ${d.source_type}`.toLowerCase().includes(q);
+                  })
+                  .map((d) => {
                   const active = selectedWorkspaceId === d.id;
                   const prov = d.schema_json?.provenance || {};
                   return (
@@ -494,7 +523,8 @@ const Generate: React.FC = () => {
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              </>
             )}
           </CardContent>
         </Card>

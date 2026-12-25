@@ -7,6 +7,7 @@ import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
 import { Download, ArrowLeft, CheckCircle2, XCircle, Loader2 } from 'lucide-react';
 import EvaluationReportView from '../components/evaluation/EvaluationReportView';
+import DatasetAssessmentView from '../components/evaluation/DatasetAssessmentView';
 
 interface DatasetInfo {
   id: number;
@@ -253,6 +254,9 @@ const DatasetDetail: React.FC = () => {
           </CardContent>
         </Card>
       )}
+
+      {/* Dataset Intelligence & Qualification */}
+      <DatasetAssessmentView datasetId={dataset.id} />
 
       {/* Evaluation report */}
       {report && (
