@@ -54,7 +54,8 @@ flowchart LR
 | Component | Module |
 |---|---|
 | Schemas & contracts | `backend/app/schemas/evaluation.py` |
-| Provenance & strict split | `backend/app/tools/provenance.py` |
+| Provenance, identity guards & strict split | `backend/app/tools/provenance.py` |
+| Public benchmark registry & safe fetch | `backend/app/tools/benchmark_registry.py` |
 | Acceptance policy & ranking | `backend/app/tools/acceptance_policy.py` |
 | Schema fidelity | `backend/app/tools/schema_evaluator.py` |
 | Data quality | `backend/app/tools/data_quality_evaluator.py` |

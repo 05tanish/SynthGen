@@ -1,13 +1,40 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { UploadCloud, FileText, Sparkles, X, CheckCircle2, Loader2 } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, X, CheckCircle2, Loader2, Database, FolderOpen } from 'lucide-react';
 import axios from 'axios';
 import { API_BASE } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 
-type Mode = 'dataset' | 'prompt';
+type Mode = 'prompt' | 'dataset' | 'benchmark' | 'workspace';
+
+interface BenchmarkItem {
+  benchmark_id: string;
+  name: string;
+  source: string;
+  dataset_identifier: string;
+  original_url: string;
+  license: string;
+  citation: string;
+  version: string;
+  description: string;
+  target_column: string | null;
+  task_type: string | null;
+  expected_rows: number | null;
+  expected_columns: number | null;
+  cached: boolean;
+  evaluation_compatible: boolean;
+}
+
+interface WorkspaceDataset {
+  id: number;
+  name: string;
+  source_type: string;
+  row_count: number;
+  column_count: number;
+  schema_json?: Record<string, any> | null;
+}
 
 const GENERATION_STEPS = [
   { key: 'queued', label: 'Request queued' },
@@ -32,10 +59,40 @@ const Generate: React.FC = () => {
   const [evaluationTask, setEvaluationTask] = useState('');
   const [evaluationMode, setEvaluationMode] = useState('strict_validation');
   const [acceptancePolicy, setAcceptancePolicy] = useState('none');
+  // User-uploaded reference provenance metadata
+  const [datasetName, setDatasetName] = useState('');
+  const [datasetDescription, setDatasetDescription] = useState('');
+  const [datasetPurpose, setDatasetPurpose] = useState('');
+  const [provenanceDeclaration, setProvenanceDeclaration] = useState('unknown_provenance');
+  const [datasetRole, setDatasetRole] = useState('reference');
+  const [evaluationPermission, setEvaluationPermission] = useState(true);
+  // Public benchmark registry state
+  const [benchmarks, setBenchmarks] = useState<BenchmarkItem[]>([]);
+  const [selectedBenchmarkId, setSelectedBenchmarkId] = useState('');
+  // Existing workspace datasets state
+  const [workspaceDatasets, setWorkspaceDatasets] = useState<WorkspaceDataset[]>([]);
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<number | null>(null);
   const [genStatus, setGenStatus] = useState<GenerationStatus>('idle');
   const [error, setError] = useState('');
   const [jobId, setJobId] = useState<number | null>(null);
   const [jobStep, setJobStep] = useState<string>('');
+
+  // Load benchmark catalog & workspace datasets on demand
+  useEffect(() => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    const headers = { Authorization: `Bearer ${token}` };
+    if (mode === 'benchmark' && benchmarks.length === 0) {
+      axios.get(`${API_BASE}/api/datasets/benchmarks`, { headers })
+        .then((res) => setBenchmarks(res.data?.benchmarks || []))
+        .catch(() => setError('Unable to load public benchmark catalog.'));
+    }
+    if (mode === 'workspace' && workspaceDatasets.length === 0) {
+      axios.get(`${API_BASE}/api/datasets/`, { headers })
+        .then((res) => setWorkspaceDatasets(res.data || []))
+        .catch(() => setError('Unable to load workspace datasets.'));
+    }
+  }, [mode, benchmarks.length, workspaceDatasets.length]);
 
   // Poll job status
   useEffect(() => {
@@ -101,7 +158,10 @@ const Generate: React.FC = () => {
 
   const handleGenerate = async () => {
     if (mode === 'dataset' && !file) { setError('Please upload a CSV file.'); return; }
+    if (mode === 'dataset' && !evaluationPermission) { setError('Please confirm permission to use this dataset for evaluation.'); return; }
     if (mode === 'prompt' && !prompt.trim()) { setError('Please describe the dataset you want to generate.'); return; }
+    if (mode === 'benchmark' && !selectedBenchmarkId) { setError('Please select a public benchmark dataset.'); return; }
+    if (mode === 'workspace' && !selectedWorkspaceId) { setError('Please select an existing workspace dataset.'); return; }
 
     setGenStatus('running');
     setError('');
@@ -109,6 +169,7 @@ const Generate: React.FC = () => {
 
     try {
       const token = localStorage.getItem('token');
+      const headers = { Authorization: `Bearer ${token}` };
       axios.defaults.headers.common['Authorization'] = `Bearer ${token}`;
 
       let newJobId: number;
@@ -121,13 +182,46 @@ const Generate: React.FC = () => {
           generationPrompt = `Generate exactly ${rows} rows based on this dataset. ${generationPrompt}`.trim();
         }
         formData.append('prompt', generationPrompt);
+        if (datasetName.trim()) formData.append('dataset_name', datasetName.trim());
+        if (datasetDescription.trim()) formData.append('description', datasetDescription.trim());
+        if (datasetPurpose.trim()) formData.append('dataset_purpose', datasetPurpose.trim());
+        formData.append('dataset_role', datasetRole);
+        formData.append('provenance_declaration', provenanceDeclaration);
+        formData.append('evaluation_permission', String(evaluationPermission));
         if (evaluationTarget.trim()) formData.append('evaluation_target', evaluationTarget.trim());
         if (evaluationTask) formData.append('evaluation_task', evaluationTask);
         formData.append('evaluation_mode', evaluationMode);
         if (acceptancePolicy && acceptancePolicy !== 'none') formData.append('acceptance_policy', acceptancePolicy);
-        const uploadRes = await axios.post(`${API_BASE}/api/datasets/upload`, formData);
+        const uploadRes = await axios.post(`${API_BASE}/api/datasets/upload`, formData, { headers });
         const datasetId = uploadRes.data.id;
-        const genRes = await axios.post(`${API_BASE}/api/datasets/${datasetId}/generate`);
+        const genRes = await axios.post(`${API_BASE}/api/datasets/${datasetId}/generate`, null, { headers });
+        newJobId = genRes.data.job_id;
+      } else if (mode === 'benchmark') {
+        const importRes = await axios.post(
+          `${API_BASE}/api/datasets/benchmarks/${selectedBenchmarkId}/import`,
+          {
+            evaluation_mode: evaluationMode,
+            acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
+            validation_size: 0.1,
+            test_size: 0.2,
+            prompt: prompt.trim() || null,
+          },
+          { headers },
+        );
+        const genRes = await axios.post(`${API_BASE}/api/datasets/${importRes.data.id}/generate`, null, { headers });
+        newJobId = genRes.data.job_id;
+      } else if (mode === 'workspace') {
+        const genRes = await axios.post(
+          `${API_BASE}/api/datasets/${selectedWorkspaceId}/generate`,
+          {
+            prompt: prompt.trim() || null,
+            evaluation_target: evaluationTarget.trim() || null,
+            evaluation_task: evaluationTask || null,
+            evaluation_mode: evaluationMode,
+            acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
+          },
+          { headers },
+        );
         newJobId = genRes.data.job_id;
       } else {
         const genRes = await axios.post(`${API_BASE}/api/datasets/generate-from-prompt`, {
@@ -138,7 +232,7 @@ const Generate: React.FC = () => {
           evaluation_task: evaluationTask || null,
           evaluation_mode: evaluationMode,
           acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
-        });
+        }, { headers });
         newJobId = genRes.data.job_id;
       }
 
@@ -284,22 +378,127 @@ const Generate: React.FC = () => {
       )}
 
       {/* Mode selector */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(155px, 1fr))', gap: '0.75rem' }}>
         <ModeCard
           active={mode === 'prompt'}
           onClick={() => setMode('prompt')}
           icon={<Sparkles size={20} />}
-          title="Generate from prompt"
-          desc="Describe your dataset in plain text"
+          title="From prompt"
+          desc="LLM seed (not real-world data)"
         />
         <ModeCard
           active={mode === 'dataset'}
           onClick={() => setMode('dataset')}
           icon={<UploadCloud size={20} />}
-          title="Generate from file"
-          desc="Upload a CSV as a reference schema"
+          title="Upload reference"
+          desc="CSV, XLSX, JSON, or Parquet"
+        />
+        <ModeCard
+          active={mode === 'benchmark'}
+          onClick={() => setMode('benchmark')}
+          icon={<Database size={20} />}
+          title="Public benchmark"
+          desc="Curated UCI & OpenML datasets"
+        />
+        <ModeCard
+          active={mode === 'workspace'}
+          onClick={() => setMode('workspace')}
+          icon={<FolderOpen size={20} />}
+          title="Workspace dataset"
+          desc="Reuse an existing dataset"
         />
       </div>
+
+      {/* Public benchmark registry selector */}
+      {mode === 'benchmark' && (
+        <Card>
+          <CardContent style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 500 }}>Curated public benchmark datasets</h3>
+            <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+              Verified public sources with documented licenses, citations, checksums, and strict 3-way split isolation. Optional for ordinary workflows.
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+              {benchmarks.map((b) => {
+                const active = selectedBenchmarkId === b.benchmark_id;
+                return (
+                  <div
+                    key={b.benchmark_id}
+                    onClick={() => {
+                      setSelectedBenchmarkId(b.benchmark_id);
+                      if (b.target_column) setEvaluationTarget(b.target_column);
+                      if (b.task_type) setEvaluationTask(b.task_type);
+                      setError('');
+                    }}
+                    style={{
+                      padding: '0.875rem',
+                      borderRadius: 'var(--radius-md)',
+                      cursor: 'pointer',
+                      border: `1px solid ${active ? 'var(--border-focus)' : 'var(--border-subtle)'}`,
+                      backgroundColor: active ? 'var(--surface-active)' : 'var(--bg-secondary)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+                      <strong style={{ fontSize: '0.9rem' }}>{b.name}</strong>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        {b.source} • {b.license} {b.cached ? '• Cached' : ''}
+                      </span>
+                    </div>
+                    <p style={{ margin: '0.25rem 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{b.description}</p>
+                    <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      ID: {b.dataset_identifier} • ~{b.expected_rows ?? '—'} rows × {b.expected_columns ?? '—'} cols • Target: {b.target_column || '—'} ({b.task_type || '—'})
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Existing workspace dataset selector */}
+      {mode === 'workspace' && (
+        <Card>
+          <CardContent style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 500 }}>Select an existing workspace dataset</h3>
+            <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+              Reuse a previously uploaded or imported dataset without re-uploading. The original reference file is never overwritten.
+            </p>
+            {workspaceDatasets.length === 0 ? (
+              <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>No datasets in your workspace yet.</p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '280px', overflowY: 'auto' }}>
+                {workspaceDatasets.map((d) => {
+                  const active = selectedWorkspaceId === d.id;
+                  const prov = d.schema_json?.provenance || {};
+                  return (
+                    <div
+                      key={d.id}
+                      onClick={() => { setSelectedWorkspaceId(d.id); setError(''); }}
+                      style={{
+                        padding: '0.75rem',
+                        borderRadius: 'var(--radius-md)',
+                        cursor: 'pointer',
+                        border: `1px solid ${active ? 'var(--border-focus)' : 'var(--border-subtle)'}`,
+                        backgroundColor: active ? 'var(--surface-active)' : 'var(--bg-secondary)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.5rem' }}>
+                        <strong style={{ fontSize: '0.88rem' }}>{d.name}</strong>
+                        <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                          #{d.id} • {d.source_type}
+                        </span>
+                      </div>
+                      <p style={{ margin: '0.2rem 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        {d.row_count.toLocaleString()} rows × {d.column_count} cols • Origin: {prov.origin || d.source_type} • License: {prov.license || 'User-declared'}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {/* Prompt input */}
       {mode === 'prompt' && (
@@ -414,6 +613,41 @@ const Generate: React.FC = () => {
                     Add custom instructions for generation, or specify "Generate exactly [number] rows" to override the default.
                   </p>
                 </div>
+                <div style={{ marginTop: '1rem', paddingTop: '1rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                  <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                    <strong>Reference dataset provenance</strong> — User-uploaded files are recorded as user-declared, not independently verified.
+                  </p>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                    <Input label="Dataset name (optional)" type="text" value={datasetName} onChange={(e) => setDatasetName(e.target.value)} placeholder={file.name} />
+                    <Input label="Purpose (optional)" type="text" value={datasetPurpose} onChange={(e) => setDatasetPurpose(e.target.value)} placeholder="e.g. ML testing, analytics" />
+                  </div>
+                  <Input label="Description (optional)" type="text" value={datasetDescription} onChange={(e) => setDatasetDescription(e.target.value)} placeholder="Brief summary of columns and collection context" />
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+                      <label className="input-label">Dataset role</label>
+                      <select className="input-control" value={datasetRole} onChange={(e) => setDatasetRole(e.target.value)}>
+                        <option value="reference">Reference dataset</option>
+                        <option value="training">Training dataset</option>
+                        <option value="validation">Validation dataset</option>
+                        <option value="benchmark">Benchmark dataset</option>
+                        <option value="unknown_provenance">Unknown provenance</option>
+                      </select>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
+                      <label className="input-label">Source declaration</label>
+                      <select className="input-control" value={provenanceDeclaration} onChange={(e) => setProvenanceDeclaration(e.target.value)}>
+                        <option value="unknown_provenance">Unknown / unverified</option>
+                        <option value="internal_anonymized_sample">Internal sample (user-declared)</option>
+                        <option value="public_open_data">Public open data (user-declared)</option>
+                        <option value="synthetic_prior">Prior synthetic data</option>
+                      </select>
+                    </div>
+                  </div>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.8125rem', color: 'var(--text-secondary)', cursor: 'pointer' }}>
+                    <input type="checkbox" checked={evaluationPermission} onChange={(e) => setEvaluationPermission(e.target.checked)} />
+                    I confirm permission to use this dataset for synthetic generation and evaluation.
+                  </label>
+                </div>
               </CardContent>
             </Card>
           )}
@@ -493,10 +727,18 @@ const Generate: React.FC = () => {
       <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
         <Button
           onClick={handleGenerate}
-          disabled={mode === 'dataset' ? !file : !prompt.trim()}
+          disabled={
+            mode === 'dataset'
+              ? !file || !evaluationPermission
+              : mode === 'benchmark'
+                ? !selectedBenchmarkId
+                : mode === 'workspace'
+                  ? !selectedWorkspaceId
+                  : !prompt.trim()
+          }
           style={{ minWidth: '160px', height: '44px' }}
         >
-          Generate {rows.toLocaleString()} Rows
+          {mode === 'benchmark' ? 'Import & Generate' : `Generate ${rows.toLocaleString()} Rows`}
         </Button>
       </div>
     </div>
