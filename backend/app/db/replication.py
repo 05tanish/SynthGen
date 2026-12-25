@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import DateTime, Enum as SQLEnum, select, text
+from sqlalchemy import Boolean, DateTime, Enum as SQLEnum, JSON, select, text
 from sqlalchemy.engine import Engine
 
 from app.core.config import settings
@@ -32,7 +32,7 @@ def _parse_iso_dt(value: Any) -> Optional[datetime]:
 
 
 def _coerce_row_for_table(table, row_dict: Dict[str, Any]) -> Dict[str, Any]:
-    """Convert JSON-serialized column values back into SQLAlchemy-bindable Python types."""
+    """Convert JSON-serialized or legacy column values into SQLAlchemy-bindable types."""
     coerced: Dict[str, Any] = {}
     for col in table.columns:
         if col.name not in row_dict:
@@ -42,8 +42,21 @@ def _coerce_row_for_table(table, row_dict: Dict[str, Any]) -> Dict[str, Any]:
             coerced[col.name] = None
         elif isinstance(col.type, DateTime):
             coerced[col.name] = _parse_iso_dt(val)
+        elif isinstance(col.type, Boolean):
+            coerced[col.name] = bool(val) if not isinstance(val, str) else val.lower() in {"1", "true", "t", "yes"}
+        elif isinstance(col.type, JSON) and isinstance(val, str):
+            try:
+                coerced[col.name] = json.loads(val)
+            except (ValueError, TypeError):
+                coerced[col.name] = val
         elif isinstance(col.type, SQLEnum) and col.type.enum_class is not None:
-            coerced[col.name] = col.type.enum_class(val) if not isinstance(val, col.type.enum_class) else val
+            if isinstance(val, col.type.enum_class):
+                coerced[col.name] = val
+            else:
+                try:
+                    coerced[col.name] = col.type.enum_class(val)
+                except ValueError:
+                    coerced[col.name] = col.type.enum_class(str(val).upper())
         else:
             coerced[col.name] = val
     return coerced
@@ -56,11 +69,43 @@ def _row_to_canonical_dict(table, mapping: Dict[str, Any]) -> Dict[str, Any]:
         if isinstance(v, datetime):
             dt = v if v.tzinfo else v.replace(tzinfo=timezone.utc)
             out[col.name] = dt.astimezone(timezone.utc).isoformat()
+        elif isinstance(col.type, DateTime) and isinstance(v, str):
+            dt = _parse_iso_dt(v)
+            out[col.name] = dt.astimezone(timezone.utc).isoformat() if dt else v
+        elif isinstance(col.type, Boolean) and v is not None:
+            out[col.name] = bool(v) if not isinstance(v, str) else v.lower() in {"1", "true", "t", "yes"}
+        elif isinstance(col.type, JSON) and isinstance(v, str):
+            try:
+                out[col.name] = json.loads(v)
+            except (ValueError, TypeError):
+                out[col.name] = v
         elif hasattr(v, "value"):
-            out[col.name] = v.value
+            out[col.name] = str(v.value).upper()
+        elif isinstance(col.type, SQLEnum) and isinstance(v, str):
+            out[col.name] = v.upper()
         else:
             out[col.name] = v
     return out
+
+
+def _select_raw_rows(conn, table, *, pk_col, limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
+    """Read rows using raw SQL text so legacy enum casing (e.g. 'failed') never crashes."""
+    cols_sql = ", ".join(f'"{c.name}"' for c in table.columns)
+    sql = f'SELECT {cols_sql} FROM "{table.name}" ORDER BY "{pk_col.name}" ASC'
+    params: Dict[str, Any] = {}
+    if limit is not None:
+        sql += " LIMIT :lim OFFSET :off"
+        params = {"lim": int(limit), "off": int(offset)}
+    return [dict(r) for r in conn.execute(text(sql), params).mappings().all()]
+
+
+def _select_raw_by_pk(conn, table, pk_col, pk_val) -> Optional[Dict[str, Any]]:
+    cols_sql = ", ".join(f'"{c.name}"' for c in table.columns)
+    row = conn.execute(
+        text(f'SELECT {cols_sql} FROM "{table.name}" WHERE "{pk_col.name}" = :pk'),
+        {"pk": pk_val},
+    ).mappings().first()
+    return dict(row) if row is not None else None
 
 
 def _canonical_row_digest(row_dict: Dict[str, Any]) -> str:
@@ -77,12 +122,12 @@ def _upsert_row(conn, table, row_dict: Dict[str, Any], *, overwrite_newer: bool 
     pk_col = list(table.primary_key.columns)[0]
     pk_val = coerced[pk_col.name]
 
-    existing = conn.execute(select(table).where(pk_col == pk_val)).mappings().first()
+    existing = _select_raw_by_pk(conn, table, pk_col, pk_val)
     if existing is None:
         conn.execute(table.insert().values(**coerced))
         return "inserted"
 
-    existing_canon = _row_to_canonical_dict(table, dict(existing))
+    existing_canon = _row_to_canonical_dict(table, existing)
     incoming_canon = _row_to_canonical_dict(table, coerced)
     if _canonical_row_digest(existing_canon) == _canonical_row_digest(incoming_canon):
         return "skipped_unchanged"
@@ -106,6 +151,7 @@ def initial_data_sync(
     *,
     batch_size: Optional[int] = None,
     dry_run: bool = False,
+    skip_schema_check: bool = False,
 ) -> Dict[str, Any]:
     """Copy all application tables from source -> target in FK topological order.
 
@@ -116,13 +162,14 @@ def initial_data_sync(
     from app.models import api_key, dataset, job, replication, template, user  # noqa: F401
 
     bs = max(1, int(batch_size or settings.DB_REPLICATION_BATCH_SIZE))
-    schema_diff = compare_schemas(source_engine, target_engine)
-    if not schema_diff["compatible"]:
-        return {
-            "status": "FAILED_SCHEMA_MISMATCH",
-            "schema_diff": schema_diff,
-            "tables": {},
-        }
+    if not skip_schema_check:
+        schema_diff = compare_schemas(source_engine, target_engine)
+        if not schema_diff["compatible"]:
+            return {
+                "status": "FAILED_SCHEMA_MISMATCH",
+                "schema_diff": schema_diff,
+                "tables": {},
+            }
 
     table_reports: Dict[str, Any] = {}
     for table_name in APP_TABLE_ORDER:
@@ -133,9 +180,7 @@ def initial_data_sync(
 
         while True:
             with source_engine.connect() as src_conn:
-                rows = src_conn.execute(
-                    select(table).order_by(pk_col.asc()).limit(bs).offset(offset)
-                ).mappings().all()
+                rows = _select_raw_rows(src_conn, table, pk_col=pk_col, limit=bs, offset=offset)
             if not rows:
                 break
             counts["source_rows"] += len(rows)
@@ -143,7 +188,7 @@ def initial_data_sync(
             if not dry_run:
                 with target_engine.begin() as tgt_conn:
                     for row in rows:
-                        outcome = _upsert_row(tgt_conn, table, dict(row), overwrite_newer=False)
+                        outcome = _upsert_row(tgt_conn, table, row, overwrite_newer=False)
                         counts[outcome] += 1
             offset += len(rows)
 
@@ -153,7 +198,7 @@ def initial_data_sync(
     if not dry_run:
         seq_report = sync_postgres_sequences(target_engine, APP_TABLE_ORDER)
 
-    verification = verify_consistency(source_engine, target_engine) if not dry_run else None
+    verification = verify_consistency(source_engine, target_engine, skip_schema_check=skip_schema_check) if not dry_run else None
     return {
         "status": "DRY_RUN_COMPLETE" if dry_run else ("COMPLETED" if (verification or {}).get("consistent") else "COMPLETED_WITH_DRIFT"),
         "dry_run": dry_run,
@@ -165,27 +210,36 @@ def initial_data_sync(
     }
 
 
-def verify_consistency(primary_engine: Engine, secondary_engine: Engine) -> Dict[str, Any]:
+def verify_consistency(
+    primary_engine: Engine,
+    secondary_engine: Engine,
+    *,
+    skip_schema_check: bool = False,
+) -> Dict[str, Any]:
     """Compare schema, per-table row counts, and canonical row digests across both DBs."""
     from app.db.database import Base
     from app.models import api_key, dataset, job, replication, template, user  # noqa: F401
 
-    schema_diff = compare_schemas(primary_engine, secondary_engine)
+    if skip_schema_check:
+        schema_diff = {"compatible": True, "skipped": True}
+        all_consistent = True
+    else:
+        schema_diff = compare_schemas(primary_engine, secondary_engine)
+        all_consistent = bool(schema_diff["compatible"])
     per_table: Dict[str, Any] = {}
-    all_consistent = bool(schema_diff["compatible"])
 
     for table_name in APP_TABLE_ORDER:
         table = Base.metadata.tables[table_name]
         pk_col = list(table.primary_key.columns)[0]
         with primary_engine.connect() as p_conn:
             p_rows = [
-                _row_to_canonical_dict(table, dict(r))
-                for r in p_conn.execute(select(table).order_by(pk_col.asc())).mappings().all()
+                _row_to_canonical_dict(table, r)
+                for r in _select_raw_rows(p_conn, table, pk_col=pk_col)
             ]
         with secondary_engine.connect() as s_conn:
             s_rows = [
-                _row_to_canonical_dict(table, dict(r))
-                for r in s_conn.execute(select(table).order_by(pk_col.asc())).mappings().all()
+                _row_to_canonical_dict(table, r)
+                for r in _select_raw_rows(s_conn, table, pk_col=pk_col)
             ]
         p_hash = hashlib.sha256(json.dumps(p_rows, sort_keys=True, default=str).encode("utf-8")).hexdigest()
         s_hash = hashlib.sha256(json.dumps(s_rows, sort_keys=True, default=str).encode("utf-8")).hexdigest()
@@ -347,8 +401,8 @@ def replicate_pending_events(
             pk_typed = int(row_pk) if str(pk_col.type).upper().find("INT") >= 0 else row_pk
 
             with tgt_engine.begin() as tgt_conn:
-                existing = tgt_conn.execute(select(table).where(pk_col == pk_typed)).mappings().first()
-                existing_canon = _row_to_canonical_dict(table, dict(existing)) if existing is not None else None
+                existing = _select_raw_by_pk(tgt_conn, table, pk_col, pk_typed)
+                existing_canon = _row_to_canonical_dict(table, existing) if existing is not None else None
 
                 # Conflict detection during secondary -> primary failback
                 if detect_conflicts and existing is not None and operation in {"INSERT", "UPDATE"} and payload is not None:
