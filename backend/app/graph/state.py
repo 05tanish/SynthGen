@@ -15,9 +15,14 @@ class GraphState(TypedDict, total=False):
     # File paths (serializable)
     real_data_path: str  # Absolute path to the uploaded reference CSV/file on disk
     train_data_path: Optional[str]  # Pre-split training partition (strict_validation only)
+    validation_data_path: Optional[str]  # Pre-split validation partition (3-way strict benchmark split)
     holdout_data_path: Optional[str]  # Untouched holdout partition (strict_validation only)
 
-    # Provenance & split tracking
+    # Immutable dataset/job identity & provenance
+    reference_dataset_id: Optional[Any]
+    synthetic_dataset_id: Optional[Any]
+    generation_job_id: Optional[Any]
+    reference_sha256: Optional[str]
     provenance_metadata: Optional[Dict[str, Any]]
     split_metadata: Optional[Dict[str, Any]]
     holdout_isolated: bool

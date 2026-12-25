@@ -24,9 +24,11 @@ from app.tools.ml_utility_evaluator import evaluate_ml_utility
 from app.tools.robustness_evaluator import evaluate_robustness_constraints
 from app.tools.evidently_evaluator import evaluate_with_evidently
 from app.tools.provenance import (
+    ProvenanceValidationError,
     build_provenance_metadata,
     compute_file_sha256,
     split_reference_for_strict_validation,
+    validate_comparison_identity,
 )
 from app.tools.acceptance_policy import (
     evaluate_acceptance_policy,
@@ -125,14 +127,16 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
 
     reference_df = pd.read_csv(real_data_path)
     test_size = float(evaluation_config.get("test_size", 0.2))
+    validation_size = float(evaluation_config.get("validation_size", 0.0))
     seed = int(evaluation_config.get("random_seed", 42))
     target_column = evaluation_config.get("target_column")
     task_type = evaluation_config.get("task_type")
 
     try:
-        train_df, holdout_df, split_meta = split_reference_for_strict_validation(
+        split_result = split_reference_for_strict_validation(
             reference_df,
             test_size=test_size,
+            validation_size=validation_size,
             random_seed=seed,
             target_column=target_column,
             task_type=task_type,
@@ -143,6 +147,16 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
         state["holdout_isolated"] = False
         state["split_metadata"] = {"split_performed_before_training": False, "error": str(exc)}
         return state
+
+    if len(split_result) == 4:
+        train_df, val_df, holdout_df, split_meta = split_result
+        val_tmp = tempfile.NamedTemporaryFile(suffix="_val.csv", delete=False)
+        val_df.to_csv(val_tmp.name, index=False)
+        val_tmp.close()
+        state["validation_data_path"] = val_tmp.name
+    else:
+        train_df, holdout_df, split_meta = split_result
+        val_df = None
 
     train_tmp = tempfile.NamedTemporaryFile(suffix="_train.csv", delete=False)
     holdout_tmp = tempfile.NamedTemporaryFile(suffix="_holdout.csv", delete=False)
@@ -156,7 +170,9 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     state["split_metadata"] = split_meta
     state["holdout_isolated"] = True
     state["status_message"] = (
-        f"Strict validation split ready: {len(train_df)} train / {len(holdout_df)} untouched holdout rows."
+        f"Strict validation split ready: {len(train_df)} train"
+        + (f" / {len(val_df)} validation" if val_df is not None else "")
+        + f" / {len(holdout_df)} untouched holdout rows."
     )
     return state
 
@@ -475,6 +491,26 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     if not synth_data_path or not os.path.exists(synth_data_path):
         raise ValueError(f"synthetic_data_path is invalid: {synth_data_path}")
 
+    # Enforce explicit identity & integrity checks before touching metrics.
+    prior_provenance = state.get("provenance_metadata") or {}
+    reference_dataset_id = state.get("reference_dataset_id")
+    if reference_dataset_id is None:
+        reference_dataset_id = state.get("dataset_id")
+    synthetic_dataset_id = state.get("synthetic_dataset_id")
+    generation_job_id = state.get("generation_job_id")
+    expected_ref_sha = state.get("reference_sha256") or prior_provenance.get("reference_sha256")
+
+    state["evaluation_component"] = "provenance_guard"
+    validate_comparison_identity(
+        reference_dataset_id=reference_dataset_id,
+        synthetic_dataset_id=synthetic_dataset_id,
+        generation_job_id=generation_job_id,
+        expected_job_id=prior_provenance.get("generation_job_id"),
+        reference_file_path=real_data_path,
+        expected_reference_sha256=expected_ref_sha,
+        provenance_metadata=prior_provenance or None,
+    )
+
     real_df = pd.read_csv(real_data_path)
     synth_df = pd.read_csv(synth_data_path)
 
@@ -634,19 +670,36 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     quality_accepted = acceptance_decision.accepted
 
     artifact_sha256 = state.get("artifact_sha256") or compute_file_sha256(synth_data_path)
+    actual_ref_sha256 = expected_ref_sha or compute_file_sha256(real_data_path)
     generator_meta = state.get("generator_metadata") or {}
     prior_provenance = state.get("provenance_metadata") or {}
+    val_rows = (state.get("split_metadata") or {}).get("validation_rows") if has_presplit else None
+    preserved_extra = {
+        k: prior_provenance.get(k)
+        for k in (
+            "dataset_name", "dataset_description", "dataset_purpose",
+            "evaluation_permission_granted", "authenticity_status",
+            "benchmark_id", "benchmark_source", "benchmark_url",
+            "license", "citation", "benchmark_version", "download_timestamp",
+        )
+        if prior_provenance.get(k) is not None
+    }
     provenance = build_provenance_metadata(
         frame=real_df,
         dataset_role=prior_provenance.get("dataset_role", "reference"),
         origin=prior_provenance.get("origin", "user_upload"),
         provenance_declaration=prior_provenance.get("provenance_declaration", "unknown_provenance"),
         upload_timestamp=prior_provenance.get("upload_timestamp"),
+        reference_dataset_id=reference_dataset_id,
+        synthetic_dataset_id=synthetic_dataset_id,
+        generation_job_id=generation_job_id,
+        reference_sha256=actual_ref_sha256,
         artifact_sha256=artifact_sha256,
         evaluation_mode=evaluation_mode,
         evaluation_run_id=evaluation_run_id,
         holdout_isolated=has_presplit,
         train_rows=len(train_df) if has_presplit else None,
+        validation_rows=val_rows,
         holdout_rows=len(holdout_df) if has_presplit else None,
         generator_name=generator_meta.get("actual_generator") or generator_meta.get("requested_generator"),
         generator_version=generator_meta.get("sdv_version"),
@@ -658,6 +711,7 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
             "evaluation_mode": evaluation_mode,
             "policy_profile": acceptance_decision.policy_profile,
         },
+        extra_fields=preserved_extra,
     )
 
     dependency_versions = {}

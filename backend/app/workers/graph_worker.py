@@ -149,6 +149,7 @@ def run_generation_job(job_id: int):
     local_source_path = None
     synth_tmp_path = None
     train_tmp_path = None
+    validation_tmp_path = None
     holdout_tmp_path = None
     final_state = {}
     evaluation_run_id = str(uuid.uuid4())
@@ -218,9 +219,12 @@ def run_generation_job(job_id: int):
             local_source_path = cloud_storage.download_to_temp(source_ref, suffix=ext)
             source_path = local_source_path
             logger.info(f"[JOB {job_id}] Downloaded source in {time.time()-t:.1f}s → {source_path}")
+        elif source_ref:
+            from app.tools.provenance import safe_resolve_local_source_path
+            source_path = safe_resolve_local_source_path(source_ref)
+            logger.info(f"[JOB {job_id}] Using verified local source: {source_path}")
         else:
-            source_path = os.path.abspath(source_ref) if source_ref else None
-            logger.info(f"[JOB {job_id}] Using local source: {source_path}")
+            source_path = None
 
         if not source_path or not os.path.exists(source_path):
             logger.error(f"[JOB {job_id}] Source file missing: {source_path}")
@@ -254,12 +258,20 @@ def run_generation_job(job_id: int):
         if not provenance_meta.get("provenance_declaration"):
             provenance_meta["provenance_declaration"] = "unknown_provenance"
 
+        from app.tools.provenance import compute_file_sha256
+        ref_sha256 = provenance_meta.get("reference_sha256") or compute_file_sha256(source_path)
+
         initial_state: GraphState = {
             "dataset_id": ds["id"],
+            "reference_dataset_id": ds["id"],
+            "synthetic_dataset_id": f"job-{job_id}-synthetic",
+            "generation_job_id": job_id,
+            "reference_sha256": ref_sha256,
             "requirement": ds["prompt"],
             "requirement_analysis": None,
             "real_data_path": source_path,
             "train_data_path": None,
+            "validation_data_path": None,
             "holdout_data_path": None,
             "provenance_metadata": provenance_meta,
             "split_metadata": None,
@@ -306,6 +318,7 @@ def run_generation_job(job_id: int):
                     f"Workflow timed out after {WORKFLOW_TIMEOUT_SECONDS}s."
                 )
         train_tmp_path = final_state.get("train_data_path")
+        validation_tmp_path = final_state.get("validation_data_path")
         holdout_tmp_path = final_state.get("holdout_data_path")
         logger.info(
             f"[JOB {job_id}] Workflow done in {time.time()-t_wf:.1f}s. "
@@ -318,6 +331,7 @@ def run_generation_job(job_id: int):
         logger.error(f"[JOB {job_id}] Workflow FAILED: {e}", exc_info=True)
         _cleanup_temp_file(local_source_path)
         _cleanup_temp_file(train_tmp_path)
+        _cleanup_temp_file(validation_tmp_path)
         _cleanup_temp_file(holdout_tmp_path)
         _db_update_job_status(job_id, status=JobStatus.FAILED,
                               current_step="failed",
@@ -328,6 +342,7 @@ def run_generation_job(job_id: int):
         logger.info(f"[JOB {job_id}] Cancelled before publishing artifact.")
         _cleanup_temp_file(local_source_path)
         _cleanup_temp_file(train_tmp_path)
+        _cleanup_temp_file(validation_tmp_path)
         _cleanup_temp_file(holdout_tmp_path)
         _cleanup_temp_file(final_state.get("synthetic_data_path"))
         _cleanup_temp_file(final_state.get("best_synthetic_data_path"))
@@ -435,4 +450,5 @@ def run_generation_job(job_id: int):
     finally:
         _cleanup_temp_file(local_source_path)
         _cleanup_temp_file(train_tmp_path)
+        _cleanup_temp_file(validation_tmp_path)
         _cleanup_temp_file(holdout_tmp_path)
