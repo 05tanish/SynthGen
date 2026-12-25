@@ -13,8 +13,10 @@ class GraphState(TypedDict, total=False):
     requirement_analysis: Optional[Dict[str, Any]]
 
     # File paths (serializable)
-    real_data_path: str  # Absolute path to the uploaded reference CSV/file on disk
+    real_data_path: str  # Absolute path to the uploaded reference CSV/file on disk (immutable)
+    prepared_data_path: Optional[str]  # Prepared copy for standard/robustness mode (never overwrites original)
     train_data_path: Optional[str]  # Pre-split training partition (strict_validation only)
+    prepared_train_data_path: Optional[str]  # Prepared copy of train_data_path (fit on train only)
     validation_data_path: Optional[str]  # Pre-split validation partition (3-way strict benchmark split)
     holdout_data_path: Optional[str]  # Untouched holdout partition (strict_validation only)
 
@@ -27,7 +29,20 @@ class GraphState(TypedDict, total=False):
     split_metadata: Optional[Dict[str, Any]]
     holdout_isolated: bool
     evaluation_mode: str
+    requested_evaluation_mode: Optional[str]
+    strict_split_failed: bool
+    strict_split_error: Optional[str]
     evaluation_run_id: Optional[str]
+
+    # Dataset Intelligence, Qualification, Preparation & Compatibility
+    intended_task: Optional[str]
+    preparation_config: Optional[Dict[str, Any]]
+    requested_generator: Optional[str]
+    intelligence_profile: Optional[Dict[str, Any]]
+    qualification_result: Optional[Dict[str, Any]]
+    generator_compatibility: Optional[List[Dict[str, Any]]]
+    preparation_manifest: Optional[Dict[str, Any]]
+    prompt_schema_conflicts: Optional[List[str]]
 
     # Metadata
     schema_json: Optional[Dict[str, Any]]
@@ -50,6 +65,8 @@ class GraphState(TypedDict, total=False):
     evaluation_status: Optional[str]
     acceptance_status: Optional[str]
     quality_accepted: Optional[bool]
+    release_status: Optional[str]
+    eligible_for_release: bool
     evaluation_component: Optional[str]
 
     # Optimization history & Best Tracking

@@ -14,6 +14,7 @@ from app.schemas.evaluation import (
     EvaluationMode,
     EvaluationStatus,
     PolicyCheckResult,
+    ReleaseStatus,
 )
 
 
@@ -77,11 +78,16 @@ def evaluate_acceptance_policy(
     robustness_details: Dict[str, Any],
     policy: Any = None,
     holdout_isolated: bool = False,
+    requested_evaluation_mode: Optional[str] = None,
+    strict_split_failed: bool = False,
+    strict_split_error: Optional[str] = None,
 ) -> AcceptanceDecision:
     """Evaluate a structured report against an explicit AcceptancePolicy.
 
     Incomplete or failed evaluations can never be marked ACCEPTED. If no
     policy profile is configured, the decision is explicitly UNDETERMINED.
+    If strict_validation was requested and failed to isolate holdout data,
+    policies requiring strict validation fail closed and never accept.
     """
     resolved = resolve_acceptance_policy(policy)
     if resolved.profile == "none":
@@ -93,6 +99,32 @@ def evaluate_acceptance_policy(
             checks=[],
             reasons=["No acceptance policy profile was configured for this run."],
             summary="Acceptance undetermined: no use-case policy configured.",
+        )
+
+    if strict_split_failed and (
+        resolved.require_strict_validation
+        or resolved.require_strict_validation_for_ml
+        or requested_evaluation_mode == EvaluationMode.STRICT_VALIDATION.value
+    ):
+        reason = strict_split_error or "Strict validation split could not be performed before generator fitting."
+        return AcceptanceDecision(
+            status=AcceptanceStatus.REJECTED if resolved.require_strict_validation else AcceptanceStatus.UNDETERMINED,
+            accepted=False if resolved.require_strict_validation else None,
+            policy_profile=resolved.profile,
+            policy_configured=True,
+            checks=[
+                PolicyCheckResult(
+                    criterion="strict_validation_holdout",
+                    component="provenance_guard",
+                    status="FAIL" if resolved.require_strict_validation else "UNDETERMINED",
+                    actual_value="split_failed",
+                    threshold=EvaluationMode.STRICT_VALIDATION.value,
+                    direction="must isolate holdout before fitting",
+                    reason=f"Strict validation failed closed: {reason}",
+                )
+            ],
+            reasons=[f"Strict validation failed closed: {reason}"],
+            summary=f"Not accepted under '{resolved.profile}' policy: strict validation split failed closed.",
         )
 
     if evaluation_status in {EvaluationStatus.FAILED.value, EvaluationStatus.UNKNOWN.value}:
@@ -107,6 +139,26 @@ def evaluate_acceptance_policy(
         )
 
     checks: List[PolicyCheckResult] = []
+
+    # 0. Strict validation requirement across the whole policy
+    if resolved.require_strict_validation:
+        ok = (
+            evaluation_mode == EvaluationMode.STRICT_VALIDATION.value
+            and holdout_isolated
+            and not strict_split_failed
+        )
+        checks.append(PolicyCheckResult(
+            criterion="require_strict_validation",
+            component="provenance_guard",
+            status="PASS" if ok else "FAIL",
+            actual_value={"evaluation_mode": evaluation_mode, "holdout_isolated": holdout_isolated},
+            threshold={"evaluation_mode": EvaluationMode.STRICT_VALIDATION.value, "holdout_isolated": True},
+            direction="must isolate holdout before fitting",
+            reason=(
+                "Strict validation holdout isolation was established before generator fitting."
+                if ok else "Policy requires strict_validation with holdout isolation, which was not established."
+            ),
+        ))
 
     # 1. Schema checks
     schema_status = schema_details.get("status", "UNKNOWN")
@@ -477,3 +529,64 @@ def summarize_iteration_objective(report: Dict[str, Any]) -> Dict[str, Any]:
         "schema_issue_count": len((report.get("schema_details") or {}).get("issues") or []),
         "constraint_violations": ((report.get("robustness_details") or {}).get("metrics") or {}).get("total_violations"),
     }
+
+
+def determine_release_status(
+    *,
+    generation_status: str,
+    evaluation_status: Optional[str],
+    acceptance_status: Optional[str],
+    policy_configured: Optional[bool],
+    artifact_available: bool = True,
+) -> Tuple[str, bool, str]:
+    """Single source of truth for artifact release-gate eligibility.
+
+    Only artifacts that completed generation AND completed evaluation AND
+    were explicitly ACCEPTED under a configured policy are APPROVED_FOR_RELEASE.
+    """
+    gen = str(generation_status or "").lower()
+    if gen != "completed" or not artifact_available:
+        return (
+            ReleaseStatus.NOT_READY.value,
+            False,
+            "Generated artifact is not ready for release.",
+        )
+
+    ev = str(evaluation_status or "UNKNOWN").upper()
+    acc = str(acceptance_status or "UNDETERMINED").upper()
+
+    if ev in {"PENDING", "RUNNING", "UNKNOWN", "SKIPPED"}:
+        return (
+            ReleaseStatus.NOT_EVALUATED.value,
+            False,
+            f"Evaluation status is {ev}; artifact is not approved for release.",
+        )
+    if ev == "FAILED":
+        return (
+            ReleaseStatus.BLOCKED_UNDETERMINED.value if policy_configured else ReleaseStatus.NOT_EVALUATED.value,
+            False,
+            "Evaluation failed; artifact cannot be approved for automatic release.",
+        )
+    if policy_configured is False:
+        return (
+            ReleaseStatus.UNAPPROVED_NO_POLICY.value,
+            False,
+            "No acceptance policy was configured; artifact may be inspected but is not quality-approved.",
+        )
+    if ev == "COMPLETED" and acc == AcceptanceStatus.ACCEPTED.value:
+        return (
+            ReleaseStatus.APPROVED_FOR_RELEASE.value,
+            True,
+            "Artifact passed all required checks under the configured acceptance policy.",
+        )
+    if acc == AcceptanceStatus.REJECTED.value:
+        return (
+            ReleaseStatus.BLOCKED_REJECTED.value,
+            False,
+            "Artifact was REJECTED by the configured acceptance policy and is blocked from automatic release.",
+        )
+    return (
+        ReleaseStatus.BLOCKED_UNDETERMINED.value,
+        False,
+        "Artifact acceptance is UNDETERMINED (incomplete or missing required evidence) and is blocked from automatic release.",
+    )

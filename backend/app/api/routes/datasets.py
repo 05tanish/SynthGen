@@ -32,6 +32,39 @@ from app.tools.benchmark_registry import (
 )
 from app.schemas.evaluation import DatasetRole
 
+
+def _build_intelligence_snapshot(
+    df,
+    *,
+    intended_task: str = "synthetic_generation",
+    target_column: Optional[str] = None,
+    task_type: Optional[str] = None,
+    provenance: Optional[dict] = None,
+) -> dict:
+    """Run intelligence profiling, generator compatibility, and qualification at ingest."""
+    from app.tools.dataset_intelligence import profile_dataset_intelligence
+    from app.tools.generator_compatibility import assess_generator_compatibility
+    from app.tools.dataset_qualifier import qualify_dataset
+
+    intelligence = profile_dataset_intelligence(df, target_column=target_column, task_type=task_type)
+    compatibility = assess_generator_compatibility(intelligence)
+    qualification = qualify_dataset(
+        intelligence,
+        intended_task=intended_task,
+        target_column=target_column,
+        task_type=task_type,
+        provenance=provenance or {},
+        generator_compatibility=compatibility,
+    )
+    return {
+        "profile_summary": intelligence.get("summary"),
+        "qualification": qualification,
+        "generator_compatibility": compatibility,
+        "leakage_warnings": intelligence.get("leakage_warnings") or [],
+        "potential_identifiers": intelligence.get("potential_identifiers") or [],
+        "high_cardinality_columns": intelligence.get("high_cardinality_columns") or [],
+    }
+
 @router.post("/upload", response_model=DatasetResponse)
 async def upload_dataset(
     file: UploadFile = File(...),
@@ -164,6 +197,14 @@ async def upload_dataset(
                 "authenticity_status": "user_declared_unverified",
             },
         )
+        intelligence_snapshot = await run_in_threadpool(
+            _build_intelligence_snapshot,
+            loaded_data.dataframe,
+            intended_task="synthetic_generation",
+            target_column=evaluation_target.strip() if evaluation_target else None,
+            task_type=evaluation_task,
+            provenance=provenance_meta,
+        )
         db_dataset = Dataset(
             name=display_name,
             source_type="upload",
@@ -179,6 +220,7 @@ async def upload_dataset(
                     "acceptance_policy": acceptance_policy.strip() if acceptance_policy else None,
                 },
                 "provenance": provenance_meta,
+                "dataset_intelligence": intelligence_snapshot,
             },
             profile_json=profile,
             relationships_json=relationships,
@@ -356,7 +398,20 @@ async def generate_from_prompt(
                 origin="prompt_seed",
                 provenance_declaration=request.provenance_declaration or "llm_generated_seed",
                 upload_timestamp=datetime.now(timezone.utc).isoformat(),
+                reference_sha256=compute_bytes_sha256(seed_bytes),
                 evaluation_mode=request.evaluation_mode or "standard_reference",
+                extra_fields={
+                    "dataset_purpose": "prompt_only_generation",
+                    "authenticity_status": "llm_generated_reference",
+                },
+            )
+            intelligence_snapshot = await run_in_threadpool(
+                _build_intelligence_snapshot,
+                loaded_data.dataframe,
+                intended_task="synthetic_generation",
+                target_column=request.evaluation_target,
+                task_type=request.evaluation_task,
+                provenance=provenance_meta,
             )
             db_dataset = Dataset(
                 name=f"Generated: {request.prompt[:40]}...",
@@ -373,6 +428,7 @@ async def generate_from_prompt(
                         "acceptance_policy": request.acceptance_policy,
                     },
                     "provenance": provenance_meta,
+                    "dataset_intelligence": intelligence_snapshot,
                 },
                 profile_json=profile,
                 relationships_json=relationships,
@@ -448,6 +504,9 @@ class GenerateDatasetRequest(BaseModel):
     evaluation_task: Optional[str] = None
     evaluation_mode: Optional[str] = None
     acceptance_policy: Optional[str] = None
+    intended_task: Optional[str] = None
+    requested_generator: Optional[str] = None
+    preparation_config: Optional[dict] = None
 
     @field_validator("evaluation_task")
     @classmethod
@@ -461,6 +520,14 @@ class GenerateDatasetRequest(BaseModel):
     def validate_gen_mode(cls, value):
         if value is not None and value not in {"standard_reference", "strict_validation"}:
             raise ValueError("evaluation_mode must be standard_reference or strict_validation")
+        return value
+
+    @field_validator("intended_task")
+    @classmethod
+    def validate_intended_task(cls, value):
+        valid = {"synthetic_generation", "ml_benchmark", "robustness_test", "privacy_evaluation"}
+        if value is not None and value not in valid:
+            raise ValueError(f"intended_task must be one of {sorted(valid)}")
         return value
 
 
@@ -529,6 +596,14 @@ async def import_benchmark_dataset(
             "download_timestamp": bench_meta["download_timestamp"],
         },
     )
+    intelligence_snapshot = await run_in_threadpool(
+        _build_intelligence_snapshot,
+        df,
+        intended_task="ml_benchmark" if bench_meta.get("target_column") else "synthetic_generation",
+        target_column=bench_meta.get("target_column"),
+        task_type=bench_meta.get("task_type"),
+        provenance=provenance_meta,
+    )
     db_dataset = Dataset(
         name=bench_meta["dataset_name"],
         source_type="benchmark",
@@ -546,6 +621,7 @@ async def import_benchmark_dataset(
                 "test_size": req.test_size,
             },
             "provenance": provenance_meta,
+            "dataset_intelligence": intelligence_snapshot,
         },
         profile_json=profile,
         relationships_json=relationships,
@@ -864,9 +940,9 @@ def generate_synthetic_data(
 
         # Allow existing workspace dataset selection to configure evaluation options
         # without re-uploading or overwriting the reference dataset file itself.
+        schema_data = dict(dataset.schema_json or {}) if isinstance(dataset.schema_json, dict) else {}
+        eval_cfg = dict(schema_data.get("evaluation_config") or {})
         if request is not None:
-            schema_data = dict(dataset.schema_json or {}) if isinstance(dataset.schema_json, dict) else {}
-            eval_cfg = dict(schema_data.get("evaluation_config") or {})
             if request.evaluation_target is not None:
                 eval_cfg["target_column"] = request.evaluation_target.strip() or None
             if request.evaluation_task is not None:
@@ -875,12 +951,33 @@ def generate_synthetic_data(
                 eval_cfg["evaluation_mode"] = request.evaluation_mode
             if request.acceptance_policy is not None:
                 eval_cfg["acceptance_policy"] = request.acceptance_policy
+            if request.intended_task is not None:
+                eval_cfg["intended_task"] = request.intended_task
+            if request.requested_generator is not None:
+                eval_cfg["requested_generator"] = request.requested_generator.strip() or None
+            if request.preparation_config is not None:
+                eval_cfg["preparation_config"] = request.preparation_config
             schema_data["evaluation_config"] = eval_cfg
             dataset.schema_json = schema_data
             if request.prompt is not None and request.prompt.strip():
                 dataset.prompt = request.prompt.strip()[:2000]
             db.commit()
             db.refresh(dataset)
+
+        # Gate generation on recorded dataset qualification when UNSUITABLE
+        recorded_qual = ((schema_data.get("dataset_intelligence") or {}).get("qualification") or {})
+        if (
+            recorded_qual.get("qualification_status") == "UNSUITABLE"
+            and eval_cfg.get("intended_task") != "robustness_test"
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "message": "Dataset qualification is UNSUITABLE for generation.",
+                    "qualification_status": "UNSUITABLE",
+                    "reasons": recorded_qual.get("reasons") or [],
+                },
+            )
 
         logger.info(f"Creating job for dataset {dataset_id} (name: {dataset.name})")
         

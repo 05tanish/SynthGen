@@ -34,6 +34,15 @@ class AcceptanceStatus(str, Enum):
     UNDETERMINED = "UNDETERMINED"
 
 
+class ReleaseStatus(str, Enum):
+    APPROVED_FOR_RELEASE = "APPROVED_FOR_RELEASE"
+    BLOCKED_REJECTED = "BLOCKED_REJECTED"
+    BLOCKED_UNDETERMINED = "BLOCKED_UNDETERMINED"
+    UNAPPROVED_NO_POLICY = "UNAPPROVED_NO_POLICY"
+    NOT_EVALUATED = "NOT_EVALUATED"
+    NOT_READY = "NOT_READY"
+
+
 class ComponentResult(BaseModel):
     """Consistent structured result emitted by every evaluation component."""
 
@@ -84,6 +93,7 @@ class AcceptancePolicy(BaseModel):
     max_tvd_per_column: Optional[float] = None
     require_ml_utility: bool = False
     require_strict_validation_for_ml: bool = False
+    require_strict_validation: bool = False
 
 
 class AcceptanceDecision(BaseModel):
@@ -165,9 +175,14 @@ class EvaluationReport(BaseModel):
     schema_version: str = "2.0.0"
     evaluation_run_id: Optional[str] = None
     evaluation_mode: str = EvaluationMode.STANDARD_REFERENCE.value
+    requested_evaluation_mode: Optional[str] = None
+    strict_split_failed: bool = False
+    strict_split_error: Optional[str] = None
     evaluation_status: EvaluationStatus = EvaluationStatus.UNKNOWN
     acceptance_status: AcceptanceStatus = AcceptanceStatus.UNDETERMINED
     quality_accepted: Optional[bool] = None
+    release_status: str = ReleaseStatus.NOT_EVALUATED.value
+    eligible_for_release: bool = False
 
     # Legacy nullable scalar fields retained solely for backward compatibility.
     statistical_score: Optional[float] = None
@@ -197,6 +212,11 @@ class EvaluationReport(BaseModel):
     ml_utility_details: Dict[str, Any] = Field(default_factory=dict)
     robustness_details: Dict[str, Any] = Field(default_factory=dict)
     evidently_details: Dict[str, Any] = Field(default_factory=dict)
+
+    # Dataset intelligence, preparation & prompt conflict tracking.
+    dataset_intelligence: Dict[str, Any] = Field(default_factory=dict)
+    preparation_manifest: Dict[str, Any] = Field(default_factory=dict)
+    prompt_schema_conflicts: List[str] = Field(default_factory=list)
 
     # Optimization history and best-artifact selection metadata.
     iteration_history: List[Dict[str, Any]] = Field(default_factory=list)
