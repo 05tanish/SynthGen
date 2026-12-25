@@ -13,14 +13,14 @@ import { Card, CardContent } from '../ui/Card';
 import {
   buildCorrelationChartData,
   buildMlComparisonChartData,
+  buildSimplifiedReport,
   componentStatusColor,
   evaluationModeLabel,
   evidenceCategoryLabel,
   evaluationSummary,
   metricText,
-  qualityDecisionText,
-  releaseStatusMeta,
   shortHash,
+  simpleStatusColor,
 } from '../../lib/evaluationPresentation.mjs';
 
 type JsonRecord = Record<string, any>;
@@ -28,6 +28,35 @@ type JsonRecord = Record<string, any>;
 interface EvaluationReportViewProps {
   report: JsonRecord;
 }
+
+const StatusPill: React.FC<{ label: string }> = ({ label }) => {
+  const color = simpleStatusColor(label);
+  const bg =
+    label === 'Passed' || label === 'Approved'
+      ? 'rgba(16, 185, 129, 0.12)'
+      : label === 'Failed' || label === 'Not approved'
+        ? 'rgba(239, 68, 68, 0.12)'
+        : label === 'Warning' || label === 'Pending / Undetermined'
+          ? 'rgba(245, 158, 11, 0.12)'
+          : 'rgba(148, 163, 184, 0.12)';
+  return (
+    <span
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        padding: '0.2rem 0.55rem',
+        borderRadius: '999px',
+        fontSize: '0.72rem',
+        fontWeight: 600,
+        color,
+        backgroundColor: bg,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      {label}
+    </span>
+  );
+};
 
 const SectionHeading: React.FC<{ title: string; status?: string; subtitle?: string }> = ({ title, status, subtitle }) => (
   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
@@ -60,8 +89,9 @@ const MetricRow: React.FC<{
 );
 
 export default function EvaluationReportView({ report }: EvaluationReportViewProps) {
-  const [showDetails, setShowDetails] = useState(true);
+  const [showDetails, setShowDetails] = useState(false);
   const summary = evaluationSummary(report);
+  const simple = buildSimplifiedReport(report);
   const status = report.evaluation_status;
   const acceptanceStatus = report.acceptance_status;
   const acceptanceDecision = report.acceptance_decision || {};
@@ -86,11 +116,7 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
   const prep = report.preparation_manifest || {};
   const promptConflicts: string[] = Array.isArray(report.prompt_schema_conflicts) ? report.prompt_schema_conflicts : [];
   const splitMeta = execMeta.split_metadata || {};
-  const releaseMeta = releaseStatusMeta(report.release_status, acceptanceDecision.policy_configured);
-  const isPromptSeed =
-    report.evaluation_mode === 'prompt_seed'
-    || provenance.origin === 'prompt_seed'
-    || ml.reference_source === 'llm_generated_seed';
+  const isPromptSeed = simple.isPromptSeed;
   const strictSplitFailed = Boolean(report.strict_split_failed);
   const mlDiffEntries = Object.entries(ml.metric_differences || {}) as Array<[string, JsonRecord]>;
 
@@ -115,227 +141,393 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
     const incomplete = status === 'INCOMPLETE';
     return (
       <Card>
-        <CardContent style={{ padding: '1rem' }}>
-          <strong>{failed ? 'Evaluation failed' : incomplete ? 'Evaluation incomplete' : 'Evaluation unavailable'}</strong>
-          <p style={{ margin: '0.45rem 0 0', color: 'var(--text-secondary)' }}>
+        <CardContent style={{ padding: '1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <strong>{failed ? 'Evaluation failed' : incomplete ? 'Evaluation incomplete' : 'Evaluation unavailable'}</strong>
+            <StatusPill label={failed ? 'Failed' : 'Not evaluated'} />
+          </div>
+          <p style={{ margin: '0.5rem 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
             {failed
-              ? 'The generated artifact is available, but its quality was not evaluated successfully.'
+              ? 'The generated dataset is available, but quality checks could not be completed.'
               : incomplete
-                ? 'There are not enough completed evaluation results to show a summary.'
-                : 'No measured evaluation results are available for this generation.'}
+                ? 'There are not enough completed evaluation results to summarize this run.'
+                : 'No evaluation results are available for this generation.'}
           </p>
-          {report.error_message && <p style={{ marginBottom: 0, color: 'var(--error-color)' }}>{report.error_message}</p>}
+          {report.error_message && <p style={{ margin: '0.5rem 0 0', fontSize: '0.82rem', color: 'var(--error-color)' }}>{report.error_message}</p>}
         </CardContent>
       </Card>
     );
   }
 
+  const releaseBg =
+    simple.release.label === 'Approved'
+      ? 'rgba(16, 185, 129, 0.08)'
+      : simple.release.label === 'Not approved'
+        ? 'rgba(239, 68, 68, 0.08)'
+        : 'rgba(245, 158, 11, 0.08)';
+  const releaseBorder =
+    simple.release.label === 'Approved'
+      ? 'rgba(16, 185, 129, 0.25)'
+      : simple.release.label === 'Not approved'
+        ? 'rgba(239, 68, 68, 0.25)'
+        : 'rgba(245, 158, 11, 0.25)';
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      {/* Header & Executive Summary */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
+      {/* A. Dataset Overview */}
       <Card>
-        <CardContent style={{ padding: '1.25rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
-            <div>
-              <strong style={{ fontSize: '1rem' }}>Evaluation Report</strong>
-              {status && (
-                <span style={{ marginLeft: '0.65rem', fontSize: '0.75rem', fontWeight: 600, color: componentStatusColor(status) }}>
-                  Execution: {status}
-                </span>
-              )}
-              {status && status !== 'UNKNOWN' && (
-                <span style={{ marginLeft: '0.65rem', fontSize: '0.75rem', fontWeight: 600, color: componentStatusColor(acceptanceStatus) }}>
-                  Policy: {qualityDecisionText(status, report.quality_accepted ?? report.passed, acceptanceStatus)}
-                </span>
-              )}
+        <CardContent style={{ padding: '1.15rem 1.25rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.85rem' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 600, color: 'var(--text-primary)' }}>Evaluation Report</h3>
+            <StatusPill label={simple.overview.evaluationStatusLabel === 'Completed' ? 'Passed' : simple.overview.evaluationStatusLabel === 'Failed' ? 'Failed' : 'Not evaluated'} />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.75rem' }}>
+            <div style={{ padding: '0.7rem 0.85rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Synthetic rows</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.15rem' }}>
+                {simple.overview.syntheticRows != null ? simple.overview.syntheticRows.toLocaleString() : '—'}
+              </div>
             </div>
-            {(generator.actual_generator || generator.requested_generator) && (
-              <span style={{ color: 'var(--text-secondary)', fontSize: '0.8rem' }}>
-                Generator: {metricText(generator.actual_generator || generator.requested_generator)}
-                {generator.requested_generator && generator.actual_generator && generator.requested_generator !== generator.actual_generator
-                  ? ` (requested ${generator.requested_generator})`
-                  : ''}
-              </span>
+            <div style={{ padding: '0.7rem 0.85rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Columns</div>
+              <div style={{ fontSize: '1.05rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.15rem' }}>
+                {simple.overview.columns != null ? simple.overview.columns.toLocaleString() : '—'}
+              </div>
+            </div>
+            {simple.overview.generator && (
+              <div style={{ padding: '0.7rem 0.85rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Generator</div>
+                <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
+                  {simple.overview.generator}
+                </div>
+              </div>
             )}
+            <div style={{ padding: '0.7rem 0.85rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)' }}>
+              <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Evaluation status</div>
+              <div style={{ fontSize: '0.95rem', fontWeight: 600, color: 'var(--text-primary)', marginTop: '0.2rem' }}>
+                {simple.overview.evaluationStatusLabel}
+              </div>
+            </div>
           </div>
 
           {summary.legacy && (
-            <p style={{ margin: '0 0 0.75rem', color: 'var(--warning-color)', fontSize: '0.78rem' }}>
-              Showing legacy scalar scores saved by the previous evaluator. These historical values are not recalculated or promoted to a current policy decision.
+            <p style={{ margin: '0.75rem 0 0', color: 'var(--text-secondary)', fontSize: '0.78rem' }}>
+              Legacy report: detailed check results were not recorded by the previous evaluator.
             </p>
           )}
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(165px, 1fr))', gap: '0.65rem' }}>
-            {summary.items.map((item) => (
-              <div key={item.label} style={{ padding: '0.75rem', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)' }}>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.68rem', textTransform: 'uppercase' }}>{item.label}</div>
-                <div style={{ color: 'var(--text-primary)', fontWeight: 600, margin: '0.25rem 0' }}>{item.value}</div>
-                <div style={{ color: 'var(--text-secondary)', fontSize: '0.72rem' }}>{item.detail}</div>
-              </div>
-            ))}
-          </div>
-
-          {/* 4-Stage Lifecycle Strip: never equate generation completion with approval */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '0.5rem', marginBottom: '0.85rem' }}>
-            {[
-              { label: '1. Generated', value: 'Artifact available', color: 'var(--text-primary)' },
-              { label: '2. Evaluated', value: status || 'UNKNOWN', color: componentStatusColor(status) },
-              { label: '3. Quality Policy', value: qualityDecisionText(status, report.quality_accepted ?? report.passed, acceptanceStatus), color: componentStatusColor(acceptanceStatus) },
-              { label: '4. Release Gate', value: releaseMeta.label, color: releaseMeta.color },
-            ].map((stage) => (
-              <div key={stage.label} style={{ padding: '0.55rem 0.65rem', backgroundColor: 'var(--bg-secondary)', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>{stage.label}</div>
-                <div style={{ fontSize: '0.78rem', fontWeight: 600, color: stage.color, marginTop: '0.15rem' }}>{stage.value}</div>
-              </div>
-            ))}
-          </div>
-
-          {strictSplitFailed && (
-            <div style={{ marginBottom: '0.85rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '0.8rem', color: 'var(--error-color)' }}>
-              <strong>Strict validation failed closed:</strong> {report.strict_split_error || 'Pre-training holdout split could not be performed.'} No silent fallback to standard_reference occurred and no leakage-free ML claim is supported.
-            </div>
+          {report.error_message && (
+            <p style={{ margin: '0.6rem 0 0', fontSize: '0.82rem', color: 'var(--error-color)' }}>{report.error_message}</p>
           )}
-
-          {isPromptSeed && (
-            <div style={{ marginBottom: '0.85rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '0.8rem', color: 'var(--warning-color)' }}>
-              <strong>LLM-Generated Seed Reference:</strong> This run trained on a synthetic seed created from your prompt — NOT authentic real-world observations. Evaluation reflects consistency with the seed only.
-            </div>
-          )}
-
-          {promptConflicts.length > 0 && (
-            <div style={{ marginBottom: '0.85rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', fontSize: '0.8rem', color: 'var(--warning-color)' }}>
-              <strong>Prompt vs Uploaded Schema Notice:</strong>
-              <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.25rem' }}>
-                {promptConflicts.map((msg, i) => <li key={i}>{msg}</li>)}
-              </ul>
-            </div>
-          )}
-
-          {acceptanceDecision.summary && (
-            <p style={{ margin: '0.75rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              <strong>Acceptance policy ({acceptanceDecision.policy_profile || 'none'}):</strong> {acceptanceDecision.summary}
-            </p>
-          )}
-
-          <div style={{ marginTop: '0.75rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-              Separate dimensions only — no universal composite quality score is fabricated.
-            </span>
-            {!summary.legacy && (
-              <button
-                onClick={() => setShowDetails((prev) => !prev)}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', fontSize: '0.78rem', textDecoration: 'underline' }}
-              >
-                {showDetails ? 'Hide detailed breakdown' : 'Show detailed breakdown'}
-              </button>
-            )}
-          </div>
-          {report.error_message && <p style={{ color: 'var(--error-color)', marginBottom: 0, marginTop: '0.5rem', fontSize: '0.82rem' }}>{report.error_message}</p>}
         </CardContent>
       </Card>
 
-      {/* Provenance & Evaluation Mode */}
-      {!summary.legacy && (
+      {/* D. Release Status */}
+      <div
+        style={{
+          padding: '0.9rem 1.15rem',
+          borderRadius: 'var(--radius-sm)',
+          backgroundColor: releaseBg,
+          border: `1px solid ${releaseBorder}`,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+          gap: '0.65rem',
+        }}
+      >
+        <div>
+          <div style={{ fontSize: '0.72rem', fontWeight: 600, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.03em' }}>
+            Release status
+          </div>
+          <div style={{ fontSize: '0.86rem', color: 'var(--text-primary)', marginTop: '0.15rem' }}>
+            {simple.release.sentence}
+          </div>
+        </div>
+        <StatusPill label={simple.release.label} />
+      </div>
+
+      {/* B. Evaluation Summary */}
+      {!summary.legacy ? (
         <Card>
-          <CardContent style={{ padding: '1.25rem' }}>
-            <SectionHeading
-              title="Provenance & Evaluation Mode"
-              subtitle="Uploaded reference datasets are not automatically verified as real-world observations."
-            />
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem', fontSize: '0.8rem' }}>
-              <div><span style={{ color: 'var(--text-muted)' }}>Evaluation Mode: </span><strong>{evaluationModeLabel(report.evaluation_mode || provenance.evaluation_mode)}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Evidence Category: </span><strong>{evidenceCategoryLabel(report.evidence_category || acceptanceDecision.evidence_category || provenance.evidence_category)}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Evaluation Protocol: </span><strong>{metricText(report.evaluation_protocol || provenance.evaluation_protocol)}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Holdout Isolated: </span><strong>{provenance.holdout_isolated ? 'Yes (pre-split)' : 'No'}</strong></div>
-              {isPromptSeed && (
-                <>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Requested Seed Rows: </span><strong>{metricText(provenance.requested_seed_rows)}</strong></div>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Actual Seed Rows: </span><strong>{metricText(provenance.actual_seed_rows ?? provenance.row_count)}</strong></div>
-                  <div><span style={{ color: 'var(--text-muted)' }}>Requested Synthetic Output Rows: </span><strong>{metricText(provenance.requested_synthetic_rows ?? execMeta.synthetic_dimensions?.rows)}</strong></div>
-                </>
-              )}
-              <div><span style={{ color: 'var(--text-muted)' }}>Reference Role: </span><strong>{metricText(provenance.dataset_role)}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Provenance Declaration: </span><strong>{metricText(provenance.provenance_declaration)}</strong></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Run ID: </span><code>{shortHash(report.evaluation_run_id || provenance.evaluation_run_id, 16)}</code></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Schema Fingerprint: </span><code>{shortHash(provenance.schema_fingerprint, 16)}</code></div>
-              <div><span style={{ color: 'var(--text-muted)' }}>Artifact SHA-256: </span><code>{shortHash(provenance.artifact_sha256 || execMeta.artifact_sha256, 16)}</code></div>
-              {provenance.train_rows != null && (
-                <div><span style={{ color: 'var(--text-muted)' }}>Split Sizes: </span><strong>{provenance.train_rows} train{provenance.validation_rows ? ` / ${provenance.validation_rows} val` : ''} / {provenance.holdout_rows} holdout</strong></div>
-              )}
-              {splitMeta.split_scheme && (
-                <div><span style={{ color: 'var(--text-muted)' }}>Split Scheme: </span><strong>{splitMeta.split_scheme} (stratified: {splitMeta.stratified ? 'yes' : 'no'}, seed: {metricText(splitMeta.random_seed)})</strong></div>
-              )}
-              {splitMeta.train_indices_sha256 && (
-                <div><span style={{ color: 'var(--text-muted)' }}>Train Index Hash: </span><code>{shortHash(splitMeta.train_indices_sha256, 12)}</code></div>
-              )}
-              {splitMeta.holdout_indices_sha256 && (
-                <div><span style={{ color: 'var(--text-muted)' }}>Holdout Index Hash: </span><code>{shortHash(splitMeta.holdout_indices_sha256, 12)}</code></div>
-              )}
+          <CardContent style={{ padding: '1.15rem 1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.65rem', fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Evaluation Summary
+            </h4>
+            <div style={{ display: 'flex', flexDirection: 'column' }}>
+              {simple.summaryRows.map((row, idx) => (
+                <div
+                  key={row.key}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    padding: '0.55rem 0',
+                    borderBottom: idx < simple.summaryRows.length - 1 ? '1px solid var(--border-subtle)' : 'none',
+                  }}
+                >
+                  <span style={{ fontSize: '0.86rem', color: 'var(--text-primary)' }}>{row.label}</span>
+                  <StatusPill label={row.status} />
+                </div>
+              ))}
             </div>
-            {(qual.qualification_status || prep.preparation_mode || generator.fallback_reason) && (
-              <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                {qual.qualification_status && (
-                  <div><span style={{ color: 'var(--text-muted)' }}>Dataset Qualification: </span><strong style={{ color: componentStatusColor(qual.qualification_status === 'READY' ? 'COMPLETED' : qual.qualification_status === 'UNSUITABLE' ? 'FAILED' : 'WARNING') }}>{qual.qualification_status}</strong>{Array.isArray(qual.reasons) && qual.reasons.length ? ` — ${qual.reasons.join('; ')}` : ''}</div>
-                )}
-                {prep.preparation_mode && (
-                  <div>
-                    <span style={{ color: 'var(--text-muted)' }}>Preparation: </span>
-                    <strong>{prep.preparation_mode}</strong> ({prep.transformation_count || 0} transform(s), fit scope: <code>{prep.fit_scope || 'unknown'}</code>, original {Array.isArray(prep.original_shape) ? `${prep.original_shape[0]}×${prep.original_shape[1]}` : '—'} → prepared {Array.isArray(prep.prepared_shape) ? `${prep.prepared_shape[0]}×${prep.prepared_shape[1]}` : '—'})
-                  </div>
-                )}
-                {Array.isArray(prep.transformations) && prep.transformations.length > 0 && (
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.74rem' }}>
-                    Transforms applied: {prep.transformations.map((t: JsonRecord) => `${t.step_name} (${t.rows_affected} rows / ${t.columns_affected} cols)`).join(' · ')}
-                  </div>
-                )}
-                {generator.fallback_reason && (
-                  <div style={{ color: 'var(--warning-color)' }}>
-                    <strong>Generator fallback reason:</strong> {generator.fallback_reason}
-                  </div>
-                )}
+          </CardContent>
+        </Card>
+      ) : (
+        <Card>
+          <CardContent style={{ padding: '1.15rem 1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.65rem', fontSize: '0.92rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Saved Scores
+            </h4>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '0.65rem' }}>
+              {summary.items.map((item) => (
+                <div key={item.label} style={{ padding: '0.65rem', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-sm)' }}>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{item.label}</div>
+                  <div style={{ color: 'var(--text-primary)', fontWeight: 600, marginTop: '0.15rem' }}>{item.value}</div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* ML Utility & Privacy (concise side-by-side summary cards) */}
+      {!summary.legacy && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '0.9rem' }}>
+          <Card>
+            <CardContent style={{ padding: '1.1rem 1.2rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem' }}>
+                <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  {simple.mlUtility.isPromptSeed ? 'ML Utility (Seed-based)' : 'ML Utility'}
+                </h4>
+                <StatusPill label={simple.mlUtility.status} />
               </div>
+
+              {simple.mlUtility.hasMetrics ? (
+                <>
+                  <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginBottom: '0.45rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>TRTR ({simple.mlUtility.metricName})</div>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--text-primary)' }}>{metricText(simple.mlUtility.trtr)}</div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>TSTR ({simple.mlUtility.metricName})</div>
+                      <div style={{ fontSize: '0.98rem', fontWeight: 600, color: 'var(--text-primary)' }}>{metricText(simple.mlUtility.tstr)}</div>
+                    </div>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{simple.mlUtility.summary}</p>
+                </>
+              ) : (
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{simple.mlUtility.summary}</p>
+              )}
+
+              <p style={{ margin: '0.55rem 0 0', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                {simple.mlUtility.note}
+              </p>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardContent style={{ padding: '1.1rem 1.2rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.55rem' }}>
+                <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                  Privacy Checks
+                </h4>
+                <StatusPill label={simple.privacy.status} />
+              </div>
+              <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' }}>{simple.privacy.summary}</p>
+              <p style={{ margin: '0.55rem 0 0', fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                {simple.privacy.limitation}
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {/* Optional concise Independent Benchmark card */}
+      {!summary.legacy && simple.benchmark && (
+        <Card>
+          <CardContent style={{ padding: '1rem 1.2rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+                Independent Benchmark: {simple.benchmark.name}
+              </div>
+              <StatusPill label={simple.benchmark.status} />
+            </div>
+            {simple.benchmark.hasMetrics ? (
+              <div style={{ display: 'flex', gap: '1.25rem', flexWrap: 'wrap', marginTop: '0.45rem' }}>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  TRTR ({simple.benchmark.metricName}): <strong style={{ color: 'var(--text-primary)' }}>{metricText(simple.benchmark.trtr)}</strong>
+                </span>
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                  TSTR ({simple.benchmark.metricName}): <strong style={{ color: 'var(--text-primary)' }}>{metricText(simple.benchmark.tstr)}</strong>
+                </span>
+              </div>
+            ) : (
+              <p style={{ margin: '0.35rem 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                {simple.benchmark.summary}
+              </p>
             )}
           </CardContent>
         </Card>
       )}
 
-      {/* Policy Checks */}
-      {!summary.legacy && Array.isArray(acceptanceDecision.checks) && acceptanceDecision.checks.length > 0 && (
+      {/* C. Important Findings */}
+      {!summary.legacy && simple.findings.length > 0 && (
         <Card>
-          <CardContent style={{ padding: '1.25rem' }}>
-            <SectionHeading title="Acceptance Policy Checks" status={acceptanceStatus} />
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-muted)' }}>
-                    <th style={{ padding: '0.45rem' }}>Criterion</th>
-                    <th style={{ padding: '0.45rem' }}>Component</th>
-                    <th style={{ padding: '0.45rem' }}>Actual</th>
-                    <th style={{ padding: '0.45rem' }}>Threshold</th>
-                    <th style={{ padding: '0.45rem' }}>Result</th>
-                    <th style={{ padding: '0.45rem' }}>Reason</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {acceptanceDecision.checks.map((c: JsonRecord, idx: number) => (
-                    <tr key={`${c.criterion}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                      <td style={{ padding: '0.45rem', fontWeight: 500 }}>{c.criterion}</td>
-                      <td style={{ padding: '0.45rem' }}>{c.component}</td>
-                      <td style={{ padding: '0.45rem', fontFamily: 'monospace' }}>{metricText(c.actual_value)}</td>
-                      <td style={{ padding: '0.45rem', fontFamily: 'monospace' }}>{metricText(c.threshold)}</td>
-                      <td style={{ padding: '0.45rem', fontWeight: 600, color: componentStatusColor(c.status) }}>{c.status}</td>
-                      <td style={{ padding: '0.45rem', color: 'var(--text-secondary)' }}>{c.reason}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          <CardContent style={{ padding: '1.05rem 1.25rem' }}>
+            <h4 style={{ margin: '0 0 0.5rem', fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-primary)' }}>
+              Important Findings
+            </h4>
+            <ul style={{ margin: 0, paddingLeft: '1.15rem', display: 'flex', flexDirection: 'column', gap: '0.3rem', fontSize: '0.82rem', color: 'var(--text-secondary)' }}>
+              {simple.findings.map((finding, idx) => (
+                <li key={idx}>{finding}</li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
+      )}
+
+      {/* Optional toggle for technical details */}
+      {!summary.legacy && (
+        <div style={{ display: 'flex', justifyContent: 'flex-start', paddingTop: '0.15rem' }}>
+          <button
+            type="button"
+            onClick={() => setShowDetails((prev) => !prev)}
+            style={{
+              background: 'none',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '0.4rem 0.75rem',
+              cursor: 'pointer',
+              color: 'var(--text-secondary)',
+              fontSize: '0.78rem',
+              fontWeight: 500,
+            }}
+          >
+            {showDetails ? 'Hide technical details' : 'Show technical details'}
+          </button>
+        </div>
       )}
 
       {!summary.legacy && showDetails && (
         <>
+          {/* Provenance & Evaluation Mode */}
+          <Card>
+            <CardContent style={{ padding: '1.25rem' }}>
+              <SectionHeading
+                title="Provenance & Evaluation Mode"
+                subtitle="Uploaded reference datasets are not automatically verified as real-world observations."
+              />
+              {strictSplitFailed && (
+                <div style={{ marginBottom: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '0.78rem', color: 'var(--error-color)' }}>
+                  <strong>Strict validation failed closed:</strong> {report.strict_split_error || 'Pre-training holdout split could not be performed.'}
+                </div>
+              )}
+              {promptConflicts.length > 0 && (
+                <div style={{ marginBottom: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', fontSize: '0.78rem', color: 'var(--warning-color)' }}>
+                  <strong>Prompt vs Uploaded Schema Notice:</strong>
+                  <ul style={{ margin: '0.25rem 0 0', paddingLeft: '1.25rem' }}>
+                    {promptConflicts.map((msg, i) => <li key={i}>{msg}</li>)}
+                  </ul>
+                </div>
+              )}
+              {acceptanceDecision.summary && (
+                <p style={{ margin: '0 0 0.75rem', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  <strong>Acceptance policy ({acceptanceDecision.policy_profile || 'none'}):</strong> {acceptanceDecision.summary}
+                </p>
+              )}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem', fontSize: '0.8rem' }}>
+                <div><span style={{ color: 'var(--text-muted)' }}>Evaluation Mode: </span><strong>{evaluationModeLabel(report.evaluation_mode || provenance.evaluation_mode)}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Evidence Category: </span><strong>{evidenceCategoryLabel(report.evidence_category || acceptanceDecision.evidence_category || provenance.evidence_category)}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Evaluation Protocol: </span><strong>{metricText(report.evaluation_protocol || provenance.evaluation_protocol)}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Holdout Isolated: </span><strong>{provenance.holdout_isolated ? 'Yes (pre-split)' : 'No'}</strong></div>
+                {isPromptSeed && (
+                  <>
+                    <div><span style={{ color: 'var(--text-muted)' }}>Requested Seed Rows: </span><strong>{metricText(provenance.requested_seed_rows)}</strong></div>
+                    <div><span style={{ color: 'var(--text-muted)' }}>Actual Seed Rows: </span><strong>{metricText(provenance.actual_seed_rows ?? provenance.row_count)}</strong></div>
+                    <div><span style={{ color: 'var(--text-muted)' }}>Requested Synthetic Output Rows: </span><strong>{metricText(provenance.requested_synthetic_rows ?? execMeta.synthetic_dimensions?.rows)}</strong></div>
+                  </>
+                )}
+                <div><span style={{ color: 'var(--text-muted)' }}>Reference Role: </span><strong>{metricText(provenance.dataset_role)}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Provenance Declaration: </span><strong>{metricText(provenance.provenance_declaration)}</strong></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Run ID: </span><code>{shortHash(report.evaluation_run_id || provenance.evaluation_run_id, 16)}</code></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Schema Fingerprint: </span><code>{shortHash(provenance.schema_fingerprint, 16)}</code></div>
+                <div><span style={{ color: 'var(--text-muted)' }}>Artifact SHA-256: </span><code>{shortHash(provenance.artifact_sha256 || execMeta.artifact_sha256, 16)}</code></div>
+                {provenance.train_rows != null && (
+                  <div><span style={{ color: 'var(--text-muted)' }}>Split Sizes: </span><strong>{provenance.train_rows} train{provenance.validation_rows ? ` / ${provenance.validation_rows} val` : ''} / {provenance.holdout_rows} holdout</strong></div>
+                )}
+                {splitMeta.split_scheme && (
+                  <div><span style={{ color: 'var(--text-muted)' }}>Split Scheme: </span><strong>{splitMeta.split_scheme} (stratified: {splitMeta.stratified ? 'yes' : 'no'}, seed: {metricText(splitMeta.random_seed)})</strong></div>
+                )}
+                {splitMeta.train_indices_sha256 && (
+                  <div><span style={{ color: 'var(--text-muted)' }}>Train Index Hash: </span><code>{shortHash(splitMeta.train_indices_sha256, 12)}</code></div>
+                )}
+                {splitMeta.holdout_indices_sha256 && (
+                  <div><span style={{ color: 'var(--text-muted)' }}>Holdout Index Hash: </span><code>{shortHash(splitMeta.holdout_indices_sha256, 12)}</code></div>
+                )}
+              </div>
+              {(qual.qualification_status || prep.preparation_mode || generator.fallback_reason) && (
+                <div style={{ marginTop: '0.85rem', paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', fontSize: '0.78rem', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  {qual.qualification_status && (
+                    <div><span style={{ color: 'var(--text-muted)' }}>Dataset Qualification: </span><strong style={{ color: componentStatusColor(qual.qualification_status === 'READY' ? 'COMPLETED' : qual.qualification_status === 'UNSUITABLE' ? 'FAILED' : 'WARNING') }}>{qual.qualification_status}</strong>{Array.isArray(qual.reasons) && qual.reasons.length ? ` — ${qual.reasons.join('; ')}` : ''}</div>
+                  )}
+                  {prep.preparation_mode && (
+                    <div>
+                      <span style={{ color: 'var(--text-muted)' }}>Preparation: </span>
+                      <strong>{prep.preparation_mode}</strong> ({prep.transformation_count || 0} transform(s), fit scope: <code>{prep.fit_scope || 'unknown'}</code>, original {Array.isArray(prep.original_shape) ? `${prep.original_shape[0]}×${prep.original_shape[1]}` : '—'} → prepared {Array.isArray(prep.prepared_shape) ? `${prep.prepared_shape[0]}×${prep.prepared_shape[1]}` : '—'})
+                    </div>
+                  )}
+                  {Array.isArray(prep.transformations) && prep.transformations.length > 0 && (
+                    <div style={{ color: 'var(--text-secondary)', fontSize: '0.74rem' }}>
+                      Transforms applied: {prep.transformations.map((t: JsonRecord) => `${t.step_name} (${t.rows_affected} rows / ${t.columns_affected} cols)`).join(' · ')}
+                    </div>
+                  )}
+                  {generator.fallback_reason && (
+                    <div style={{ color: 'var(--warning-color)' }}>
+                      <strong>Generator fallback reason:</strong> {generator.fallback_reason}
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Policy Checks */}
+          {Array.isArray(acceptanceDecision.checks) && acceptanceDecision.checks.length > 0 && (
+            <Card>
+              <CardContent style={{ padding: '1.25rem' }}>
+                <SectionHeading title="Acceptance Policy Checks" status={acceptanceStatus} />
+                <div style={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.78rem' }}>
+                    <thead>
+                      <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                        <th style={{ padding: '0.45rem' }}>Criterion</th>
+                        <th style={{ padding: '0.45rem' }}>Component</th>
+                        <th style={{ padding: '0.45rem' }}>Actual</th>
+                        <th style={{ padding: '0.45rem' }}>Threshold</th>
+                        <th style={{ padding: '0.45rem' }}>Result</th>
+                        <th style={{ padding: '0.45rem' }}>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {acceptanceDecision.checks.map((c: JsonRecord, idx: number) => (
+                        <tr key={`${c.criterion}-${idx}`} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                          <td style={{ padding: '0.45rem', fontWeight: 500 }}>{c.criterion}</td>
+                          <td style={{ padding: '0.45rem' }}>{c.component}</td>
+                          <td style={{ padding: '0.45rem', fontFamily: 'monospace' }}>{metricText(c.actual_value)}</td>
+                          <td style={{ padding: '0.45rem', fontFamily: 'monospace' }}>{metricText(c.threshold)}</td>
+                          <td style={{ padding: '0.45rem', fontWeight: 600, color: componentStatusColor(c.status) }}>{c.status}</td>
+                          <td style={{ padding: '0.45rem', color: 'var(--text-secondary)' }}>{c.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* Schema & Data Quality */}
           <Card>
             <CardContent style={{ padding: '1.25rem' }}>
