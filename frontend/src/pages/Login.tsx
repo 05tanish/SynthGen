@@ -70,16 +70,17 @@ const Login: React.FC = () => {
             </div>
           )}
 
-          {isLoading ? (
+          {isLoading && (
             <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>Signing in…</p>
-          ) : (
+          )}
+          <div style={{ display: isLoading ? 'none' : 'block' }}>
             <GoogleLogin
               onSuccess={handleGoogleSuccess}
               onError={() => setError('Google Login Failed. Please try again.')}
               text="signin_with"
               width="300"
             />
-          )}
+          </div>
 
           <p style={{ textAlign: 'center', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
             Don't have an account?{' '}
