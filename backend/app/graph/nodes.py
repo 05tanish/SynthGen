@@ -21,6 +21,7 @@ from app.tools.schema_evaluator import evaluate_schema_fidelity
 from app.tools.data_quality_evaluator import evaluate_data_quality
 from app.tools.privacy_checker import evaluate_privacy_risk
 from app.tools.ml_utility_evaluator import evaluate_ml_utility
+from app.tools.benchmark_evaluator import evaluate_against_independent_benchmark
 from app.tools.robustness_evaluator import evaluate_robustness_constraints
 from app.tools.evidently_evaluator import evaluate_with_evidently
 from app.tools.provenance import (
@@ -1056,6 +1057,29 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         lambda: evaluate_with_evidently(comparison_ref_df, synth_df),
         internal_only=True,
     )
+
+    # Optional independent public benchmark evaluation — runs STRICTLY AFTER generation
+    # and seed evaluation, never touching SDV training, planning, or optimization!
+    bench_cfg = evaluation_config.get("independent_benchmark") or {}
+    if isinstance(bench_cfg, dict) and bench_cfg.get("enabled") and bench_cfg.get("benchmark_id"):
+        benchmark_result = evaluate_component(
+            "independent_benchmark",
+            lambda: evaluate_against_independent_benchmark(
+                synth_df,
+                benchmark_id=str(bench_cfg["benchmark_id"]),
+                benchmark_target_column=bench_cfg.get("benchmark_target_column"),
+                benchmark_feature_mapping=bench_cfg.get("benchmark_feature_mapping"),
+                expected_task_type=evaluation_config.get("task_type"),
+                expected_target_name=evaluation_config.get("target_column"),
+                random_seed=int(evaluation_config.get("random_seed", 42)),
+                test_size=float(evaluation_config.get("test_size", 0.2)),
+                match_training_size=bool(evaluation_config.get("match_training_size", True)),
+                temporal_column=bench_cfg.get("temporal_column"),
+                evaluation_run_id=evaluation_run_id,
+            ),
+        )
+    else:
+        benchmark_result = {}
     state.pop("evaluation_component", None)
 
     component_statuses = {
@@ -1067,6 +1091,8 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         "robustness_constraints": robustness_result.get("status", "UNKNOWN"),
         "evidently_drift": evidently_result.get("status", "UNKNOWN"),
     }
+    if benchmark_result:
+        component_statuses["independent_benchmark"] = benchmark_result.get("status", "UNKNOWN")
 
     customer_component_keys = (
         "schema_fidelity",
@@ -1107,6 +1133,7 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         strict_split_error=strict_split_error,
         origin=prior_prov_origin,
         reference_source="llm_generated_seed" if is_prompt_seed else prior_ref_src,
+        benchmark_evaluation_details=benchmark_result or None,
     )
     acceptance_status = acceptance_decision.status.value
     quality_accepted = acceptance_decision.accepted
@@ -1330,6 +1357,7 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         data_quality_details=data_quality_result,
         privacy_details=priv_result,
         ml_utility_details=ml_result,
+        benchmark_evaluation_details=benchmark_result,
         robustness_details=robustness_result,
         evidently_details=evidently_result,
         component_statuses=component_statuses,
