@@ -103,6 +103,7 @@ class AcceptancePolicy(BaseModel):
     require_ml_utility: bool = False
     require_strict_validation_for_ml: bool = False
     require_strict_validation: bool = False
+    require_independent_benchmark: bool = False
     allowed_evidence_categories: Optional[List[str]] = None
 
 
@@ -230,6 +231,7 @@ class EvaluationReport(BaseModel):
     statistical_details: Dict[str, Any] = Field(default_factory=dict)
     privacy_details: Dict[str, Any] = Field(default_factory=dict)
     ml_utility_details: Dict[str, Any] = Field(default_factory=dict)
+    benchmark_evaluation_details: Dict[str, Any] = Field(default_factory=dict)
     robustness_details: Dict[str, Any] = Field(default_factory=dict)
     evidently_details: Dict[str, Any] = Field(default_factory=dict)
 

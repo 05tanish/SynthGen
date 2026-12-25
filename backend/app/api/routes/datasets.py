@@ -258,6 +258,10 @@ class PromptGenerationRequest(BaseModel):
     evaluation_mode: Optional[str] = None
     acceptance_policy: Optional[str] = None
     provenance_declaration: Optional[str] = Field(default=None, max_length=255)
+    benchmark_evaluation_enabled: bool = False
+    benchmark_id: Optional[str] = Field(default=None, max_length=64)
+    benchmark_target_column: Optional[str] = Field(default=None, max_length=255)
+    benchmark_feature_mapping: Optional[dict] = None
 
     @field_validator("evaluation_task")
     @classmethod
@@ -296,7 +300,39 @@ async def generate_from_prompt(
                 detail="Row count exceeds maximum limit of 30,000 rows"
             )
         
-        # 1. Ask LLM to generate a seed CSV
+        # Validate optional independent benchmark config upfront (fast catalog lookup only;
+        # benchmark data is NEVER used for seed creation, planning, or SDV fitting).
+        independent_benchmark_cfg = None
+        if request.benchmark_evaluation_enabled:
+            if not request.benchmark_id:
+                raise HTTPException(
+                    status_code=400,
+                    detail="benchmark_id is required when benchmark_evaluation_enabled is true.",
+                )
+            from app.tools.benchmark_registry import get_benchmark_spec
+            try:
+                b_spec = get_benchmark_spec(request.benchmark_id)
+            except BenchmarkAcquisitionError as exc:
+                raise HTTPException(status_code=400, detail=str(exc))
+            if request.benchmark_feature_mapping is not None:
+                if not isinstance(request.benchmark_feature_mapping, dict) or not all(
+                    isinstance(k, str) and isinstance(v, str)
+                    for k, v in request.benchmark_feature_mapping.items()
+                ):
+                    raise HTTPException(
+                        status_code=400,
+                        detail="benchmark_feature_mapping must be an object mapping benchmark_column -> synthetic_column strings.",
+                    )
+            independent_benchmark_cfg = {
+                "enabled": True,
+                "benchmark_id": b_spec.benchmark_id,
+                "benchmark_target_column": request.benchmark_target_column or b_spec.target_column,
+                "benchmark_feature_mapping": dict(request.benchmark_feature_mapping or {}),
+                "benchmark_source": b_spec.source,
+                "benchmark_license": b_spec.license,
+            }
+
+        # 1. Ask LLM to generate a structured seed dataset
         logger.info("Initializing SeedGeneratorAgent...")
         try:
             agent = SeedGeneratorAgent()
@@ -452,6 +488,7 @@ async def generate_from_prompt(
                         "evaluation_protocol": "strict_pre_split",
                         "acceptance_policy": request.acceptance_policy,
                         "match_training_size": True,
+                        "independent_benchmark": independent_benchmark_cfg,
                     },
                     "provenance": provenance_meta,
                     "seed_metadata": seed_meta,

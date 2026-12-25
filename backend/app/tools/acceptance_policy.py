@@ -92,6 +92,14 @@ POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
         "max_trtr_tstr_f1_drop": 0.20,
         "max_trtr_tstr_r2_drop": 0.25,
     },
+    "independent_benchmark_required": {
+        "require_schema_valid": True,
+        "require_no_missing_columns": True,
+        "require_no_incompatible_types": True,
+        "require_independent_benchmark": True,
+        "max_trtr_tstr_f1_drop": 0.15,
+        "max_trtr_tstr_r2_drop": 0.20,
+    },
 }
 
 
@@ -126,6 +134,7 @@ def evaluate_acceptance_policy(
     strict_split_error: Optional[str] = None,
     origin: Optional[str] = None,
     reference_source: Optional[str] = None,
+    benchmark_evaluation_details: Optional[Dict[str, Any]] = None,
 ) -> AcceptanceDecision:
     """Evaluate a structured report against an explicit AcceptancePolicy.
 
@@ -502,6 +511,81 @@ def evaluate_acceptance_policy(
                         reason=(
                             f"R² drop ({drop:.4f}) is within policy tolerance."
                             if ok else f"R² drop ({drop:.4f}) exceeds policy tolerance {resolved.max_trtr_tstr_r2_drop}."
+                        ),
+                    ))
+
+    # 6. Independent benchmark requirement (seed ML utility can NEVER satisfy this!)
+    if resolved.require_independent_benchmark:
+        bench = benchmark_evaluation_details or {}
+        b_status = bench.get("status", "NOT_EVALUATED")
+        b_origin = (bench.get("benchmark_provenance") or {}).get("origin")
+        if b_status != "COMPLETED" or b_origin != "public_benchmark_registry":
+            checks.append(PolicyCheckResult(
+                criterion="independent_benchmark_completed",
+                component="independent_benchmark",
+                status="UNDETERMINED",
+                actual_value=b_status,
+                threshold="COMPLETED (public_benchmark_registry)",
+                reason=(
+                    bench.get("reason")
+                    or "Policy requires independent public benchmark evidence; seed-based ML utility cannot satisfy it."
+                ),
+            ))
+        else:
+            b_task = bench.get("task")
+            b_metrics = bench.get("metrics") or {}
+            b_trtr = b_metrics.get("TRTR") or {}
+            b_tstr = b_metrics.get("TSTR") or {}
+            if b_task == "classification" and resolved.max_trtr_tstr_f1_drop is not None:
+                tr_v, ts_v = b_trtr.get("f1_weighted"), b_tstr.get("f1_weighted")
+                if tr_v is None or ts_v is None:
+                    checks.append(PolicyCheckResult(
+                        criterion="benchmark_max_trtr_tstr_f1_drop",
+                        component="independent_benchmark",
+                        status="UNDETERMINED",
+                        actual_value=None,
+                        threshold=resolved.max_trtr_tstr_f1_drop,
+                        reason="Benchmark weighted F1 metrics were unavailable.",
+                    ))
+                else:
+                    drop = float(tr_v) - float(ts_v)
+                    ok = drop <= resolved.max_trtr_tstr_f1_drop
+                    checks.append(PolicyCheckResult(
+                        criterion="benchmark_max_trtr_tstr_f1_drop",
+                        component="independent_benchmark",
+                        status="PASS" if ok else "FAIL",
+                        actual_value=drop,
+                        threshold=resolved.max_trtr_tstr_f1_drop,
+                        direction="<= threshold (TRTR - TSTR)",
+                        reason=(
+                            f"Benchmark F1 drop ({drop:.4f}) is within policy tolerance."
+                            if ok else f"Benchmark F1 drop ({drop:.4f}) exceeds policy tolerance {resolved.max_trtr_tstr_f1_drop}."
+                        ),
+                    ))
+            elif b_task == "regression" and resolved.max_trtr_tstr_r2_drop is not None:
+                tr_v, ts_v = b_trtr.get("r2"), b_tstr.get("r2")
+                if tr_v is None or ts_v is None:
+                    checks.append(PolicyCheckResult(
+                        criterion="benchmark_max_trtr_tstr_r2_drop",
+                        component="independent_benchmark",
+                        status="UNDETERMINED",
+                        actual_value=None,
+                        threshold=resolved.max_trtr_tstr_r2_drop,
+                        reason="Benchmark R² metrics were unavailable.",
+                    ))
+                else:
+                    drop = float(tr_v) - float(ts_v)
+                    ok = drop <= resolved.max_trtr_tstr_r2_drop
+                    checks.append(PolicyCheckResult(
+                        criterion="benchmark_max_trtr_tstr_r2_drop",
+                        component="independent_benchmark",
+                        status="PASS" if ok else "FAIL",
+                        actual_value=drop,
+                        threshold=resolved.max_trtr_tstr_r2_drop,
+                        direction="<= threshold (TRTR - TSTR)",
+                        reason=(
+                            f"Benchmark R² drop ({drop:.4f}) is within policy tolerance."
+                            if ok else f"Benchmark R² drop ({drop:.4f}) exceeds policy tolerance {resolved.max_trtr_tstr_r2_drop}."
                         ),
                     ))
 

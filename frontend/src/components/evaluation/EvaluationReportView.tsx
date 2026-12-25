@@ -73,6 +73,10 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
   const statistical = report.statistical_details || {};
   const privacy = report.privacy_details || {};
   const ml = report.ml_utility_details || {};
+  const benchmarkEval = report.benchmark_evaluation_details || {};
+  const benchProv = benchmarkEval.benchmark_provenance || {};
+  const benchDiffEntries = Object.entries(benchmarkEval.metric_differences || {}) as Array<[string, JsonRecord]>;
+  const benchChartData = buildMlComparisonChartData(benchmarkEval);
   const robustness = report.robustness_details || {};
   const history: JsonRecord[] = Array.isArray(report.iteration_history) ? report.iteration_history : [];
   const warnings: string[] = Array.isArray(report.warnings) ? report.warnings : [];
@@ -658,6 +662,96 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
               )}
             </CardContent>
           </Card>
+
+          {/* Independent Benchmark ML Utility (kept strictly separate from seed ML utility) */}
+          {Object.keys(benchmarkEval).length > 0 && (
+            <Card>
+              <CardContent style={{ padding: '1.25rem' }}>
+                <SectionHeading
+                  title="Independent Benchmark ML Utility"
+                  status={benchmarkEval.status}
+                  subtitle="External public benchmark TRTR vs TSTR — never combined with LLM seed scores and never used to train SDV."
+                />
+                <div style={{ marginBottom: '0.75rem', padding: '0.6rem 0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                  <div>
+                    <strong>{benchProv.dataset_name || benchProv.benchmark_id || 'Public benchmark'}</strong>
+                    {benchProv.benchmark_source ? ` • ${benchProv.benchmark_source}` : ''}
+                    {benchProv.benchmark_version ? ` (v${benchProv.benchmark_version})` : ''}
+                    {benchProv.license ? ` • License: ${benchProv.license}` : ''}
+                  </div>
+                  {benchProv.citation && <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>Citation: {benchProv.citation}</div>}
+                  <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                    SHA-256: <code>{shortHash(benchProv.file_sha256, 16)}</code> • Downloaded: {benchProv.download_timestamp || '—'}
+                    {benchProv.feature_mapping && Object.keys(benchProv.feature_mapping).length > 0
+                      ? ` • Mapping: ${Object.entries(benchProv.feature_mapping).map(([b, s]) => `${b}←${s}`).join(', ')}`
+                      : ''}
+                  </div>
+                </div>
+                {benchmarkEval.status === 'COMPLETED' ? (
+                  <>
+                    <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 0 }}>
+                      Target: <strong>{benchmarkEval.target_column}</strong> ({benchmarkEval.task}) • Evidence:{' '}
+                      <strong>{evidenceCategoryLabel(benchmarkEval.evidence_category || 'D_INDEPENDENT_BENCHMARK')}</strong> • Sizes:{' '}
+                      <strong>{benchmarkEval.train_size} train / {benchmarkEval.holdout_size} holdout</strong> •
+                      Synth train: <strong>{benchmarkEval.dataset_sizes?.synthetic_training_rows}</strong>
+                      {benchmarkEval.dataset_sizes?.training_size_matched
+                        ? ` (size-matched from ${benchmarkEval.dataset_sizes?.original_synthetic_training_rows})`
+                        : ''}
+                    </p>
+                    {benchChartData.length > 0 && (
+                      <div style={{ width: '100%', height: 220, marginBottom: '0.75rem' }}>
+                        <ResponsiveContainer>
+                          <BarChart data={benchChartData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="var(--border-subtle)" />
+                            <XAxis dataKey="metric" tick={{ fontSize: 11 }} />
+                            <YAxis tick={{ fontSize: 11 }} />
+                            <Tooltip />
+                            <Legend />
+                            <Bar dataKey="reference" name="Benchmark TRTR" fill="#6366f1" />
+                            <Bar dataKey="synthetic" name="Benchmark TSTR" fill="#0ea5e9" />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    )}
+                    {benchDiffEntries.length > 0 && (
+                      <div style={{ overflowX: 'auto' }}>
+                        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                          <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                              <th style={{ padding: '0.4rem' }}>Metric</th>
+                              <th style={{ padding: '0.4rem' }}>Benchmark TRTR</th>
+                              <th style={{ padding: '0.4rem' }}>Benchmark TSTR</th>
+                              <th style={{ padding: '0.4rem' }}>Δ (TSTR − TRTR)</th>
+                              <th style={{ padding: '0.4rem' }}>Direction</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {benchDiffEntries.map(([name, diff]) => (
+                              <tr key={name} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                                <td style={{ padding: '0.4rem', fontWeight: 500 }}>{name}</td>
+                                <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.trtr)}</td>
+                                <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.tstr)}</td>
+                                <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.delta_tstr_minus_trtr)}</td>
+                                <td style={{ padding: '0.4rem', color: 'var(--text-secondary)' }}>{diff.direction === 'lower_is_better' ? 'Lower is better' : 'Higher is better'}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    <p style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: '0.6rem', marginBottom: 0 }}>
+                      {benchmarkEval.provenance_notice}
+                    </p>
+                  </>
+                ) : (
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
+                    <strong>{benchmarkEval.status === 'NOT_EVALUATED' ? `NOT_EVALUATED${benchmarkEval.reason_code ? ` (${benchmarkEval.reason_code})` : ''}: ` : ''}</strong>
+                    {benchmarkEval.reason || 'Independent benchmark evaluation was not completed.'}
+                  </p>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
           {/* Robustness & Constraints */}
           {robustness.metrics && (
