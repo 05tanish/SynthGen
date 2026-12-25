@@ -45,6 +45,13 @@ class ReleaseStatus(str, Enum):
     NOT_READY = "NOT_READY"
 
 
+class EvidenceCategory(str, Enum):
+    A_UPLOADED_STRICT = "A_UPLOADED_STRICT"          # User-uploaded reference + strict isolated holdout
+    B_PROMPT_SEED_STRICT = "B_PROMPT_SEED_STRICT"    # LLM-generated prompt seed + strict isolated holdout
+    C_STANDARD_REFERENCE = "C_STANDARD_REFERENCE"    # No independently isolated pre-training holdout
+    D_INDEPENDENT_BENCHMARK = "D_INDEPENDENT_BENCHMARK"  # Independent public benchmark + strict holdout
+
+
 class ComponentResult(BaseModel):
     """Consistent structured result emitted by every evaluation component."""
 
@@ -96,6 +103,7 @@ class AcceptancePolicy(BaseModel):
     require_ml_utility: bool = False
     require_strict_validation_for_ml: bool = False
     require_strict_validation: bool = False
+    allowed_evidence_categories: Optional[List[str]] = None
 
 
 class AcceptanceDecision(BaseModel):
@@ -105,6 +113,7 @@ class AcceptanceDecision(BaseModel):
     accepted: Optional[bool] = None
     policy_profile: str = "none"
     policy_configured: bool = False
+    evidence_category: str = EvidenceCategory.C_STANDARD_REFERENCE.value
     checks: List[PolicyCheckResult] = Field(default_factory=list)
     reasons: List[str] = Field(default_factory=list)
     summary: str = ""
@@ -140,6 +149,13 @@ class ProvenanceMetadata(BaseModel):
     benchmark_version: Optional[str] = None
     download_timestamp: Optional[str] = None
     evaluation_mode: str = EvaluationMode.STANDARD_REFERENCE.value
+    evaluation_protocol: Optional[str] = None  # strict_pre_split | standard_reference
+    evidence_category: Optional[str] = None
+    reference_source: Optional[str] = None
+    generator_training_source: Optional[str] = None
+    requested_seed_rows: Optional[int] = None
+    actual_seed_rows: Optional[int] = None
+    requested_synthetic_rows: Optional[int] = None
     evaluation_run_id: Optional[str] = None
     holdout_isolated: bool = False
     train_rows: Optional[int] = None
@@ -177,6 +193,8 @@ class EvaluationReport(BaseModel):
     schema_version: str = "2.0.0"
     evaluation_run_id: Optional[str] = None
     evaluation_mode: str = EvaluationMode.STANDARD_REFERENCE.value
+    evaluation_protocol: Optional[str] = None
+    evidence_category: Optional[str] = None
     requested_evaluation_mode: Optional[str] = None
     strict_split_failed: bool = False
     strict_split_error: Optional[str] = None

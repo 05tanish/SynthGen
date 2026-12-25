@@ -28,6 +28,21 @@ export function evaluationModeLabel(mode) {
   return 'Unknown mode';
 }
 
+export function evidenceCategoryLabel(category) {
+  switch (category) {
+    case 'A_UPLOADED_STRICT':
+      return 'A · Uploaded reference (strict holdout)';
+    case 'B_PROMPT_SEED_STRICT':
+      return 'B · LLM prompt seed (strict holdout, not real-world)';
+    case 'C_STANDARD_REFERENCE':
+      return 'C · Standard reference (no isolated holdout)';
+    case 'D_INDEPENDENT_BENCHMARK':
+      return 'D · Independent benchmark (strict holdout)';
+    default:
+      return category || 'Unspecified';
+  }
+}
+
 export function releaseStatusMeta(releaseStatus, policyConfigured = null) {
   switch (String(releaseStatus || '').toUpperCase()) {
     case 'APPROVED_FOR_RELEASE':

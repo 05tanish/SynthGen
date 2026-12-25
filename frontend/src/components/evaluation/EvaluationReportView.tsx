@@ -15,6 +15,7 @@ import {
   buildMlComparisonChartData,
   componentStatusColor,
   evaluationModeLabel,
+  evidenceCategoryLabel,
   evaluationSummary,
   metricText,
   qualityDecisionText,
@@ -239,7 +240,16 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
             />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.65rem', fontSize: '0.8rem' }}>
               <div><span style={{ color: 'var(--text-muted)' }}>Evaluation Mode: </span><strong>{evaluationModeLabel(report.evaluation_mode || provenance.evaluation_mode)}</strong></div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Evidence Category: </span><strong>{evidenceCategoryLabel(report.evidence_category || acceptanceDecision.evidence_category || provenance.evidence_category)}</strong></div>
+              <div><span style={{ color: 'var(--text-muted)' }}>Evaluation Protocol: </span><strong>{metricText(report.evaluation_protocol || provenance.evaluation_protocol)}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Holdout Isolated: </span><strong>{provenance.holdout_isolated ? 'Yes (pre-split)' : 'No'}</strong></div>
+              {isPromptSeed && (
+                <>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Requested Seed Rows: </span><strong>{metricText(provenance.requested_seed_rows)}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Actual Seed Rows: </span><strong>{metricText(provenance.actual_seed_rows ?? provenance.row_count)}</strong></div>
+                  <div><span style={{ color: 'var(--text-muted)' }}>Requested Synthetic Output Rows: </span><strong>{metricText(provenance.requested_synthetic_rows ?? execMeta.synthetic_dimensions?.rows)}</strong></div>
+                </>
+              )}
               <div><span style={{ color: 'var(--text-muted)' }}>Reference Role: </span><strong>{metricText(provenance.dataset_role)}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Provenance Declaration: </span><strong>{metricText(provenance.provenance_declaration)}</strong></div>
               <div><span style={{ color: 'var(--text-muted)' }}>Run ID: </span><code>{shortHash(report.evaluation_run_id || provenance.evaluation_run_id, 16)}</code></div>
@@ -582,9 +592,17 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
                     Target: <strong>{ml.target_column}</strong> ({ml.task}) • Holdout isolated:{' '}
                     <strong>{ml.holdout_isolated ? 'Yes (pre-split)' : 'No'}</strong> • Sizes:{' '}
                     <strong>{ml.train_size ?? ml.dataset_sizes?.real_training_rows} train / {ml.holdout_size ?? ml.dataset_sizes?.real_test_rows} holdout</strong> •
-                    Synth train: <strong>{ml.dataset_sizes?.synthetic_training_rows}</strong> •
+                    Synth train: <strong>{ml.dataset_sizes?.synthetic_training_rows}</strong>
+                    {ml.dataset_sizes?.training_size_matched
+                      ? ` (size-matched from ${ml.dataset_sizes?.original_synthetic_training_rows})`
+                      : ''} •
                     Seed: <strong>{metricText(ml.random_seed ?? ml.configuration?.random_seed)}</strong>
                   </p>
+                  {Array.isArray(ml.leakage_heuristics) && ml.leakage_heuristics.length > 0 && (
+                    <div style={{ marginBottom: '0.6rem', padding: '0.5rem 0.65rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.2)', fontSize: '0.74rem', color: 'var(--warning-color)' }}>
+                      <strong>Target Leakage Heuristics (not exhaustive):</strong> {ml.leakage_heuristics.map((h: JsonRecord) => h.message).join(' ')}
+                    </div>
+                  )}
                   {mlData.length > 0 && (
                     <div style={{ width: '100%', height: 220, marginBottom: '0.75rem' }}>
                       <ResponsiveContainer>
@@ -634,7 +652,7 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
                 </>
               ) : (
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
-                  <strong>{ml.status === 'NOT_EVALUATED' ? 'NOT_EVALUATED: ' : ''}</strong>
+                  <strong>{ml.status === 'NOT_EVALUATED' ? `NOT_EVALUATED${ml.reason_code ? ` (${ml.reason_code})` : ''}: ` : ''}</strong>
                   {ml.reason || ml.errors?.[0]?.message || ml.warnings?.[0] || 'ML utility was not executed for this run.'}
                 </p>
               )}

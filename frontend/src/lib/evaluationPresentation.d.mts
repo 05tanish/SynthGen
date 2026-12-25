@@ -5,6 +5,7 @@ export function qualityDecisionText(
   acceptanceStatus?: string | null,
 ): string;
 export function evaluationModeLabel(mode?: string | null): string;
+export function evidenceCategoryLabel(category?: string | null): string;
 export function releaseStatusMeta(
   releaseStatus?: string | null,
   policyConfigured?: boolean | null,

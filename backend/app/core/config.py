@@ -51,6 +51,15 @@ class Settings(BaseSettings):
     MAX_ITERATIONS: int = 1   # Keep at 1 in production — GaussianCopula doesn't benefit from retries, and each retry adds LLM calls that can hang
     QUALITY_THRESHOLD: float = 0.55  # Slightly lower threshold — GaussianCopula won't always hit 0.65
     MAX_CONCURRENT_JOBS: int = 2  # Limit simultaneous SDV model training
+
+    # Prompt-Based Seed Generation & Task-Aware ML Utility Eligibility
+    PROMPT_SEED_DEFAULT_ROWS: int = 1000
+    PROMPT_SEED_MIN_ROWS: int = 20
+    PROMPT_SEED_MAX_ROWS: int = 5000
+    ML_UTILITY_MIN_USABLE_ROWS_CLASSIFICATION: int = 20
+    ML_UTILITY_MIN_USABLE_ROWS_REGRESSION: int = 20
+    ML_UTILITY_MIN_SAMPLES_PER_CLASS: int = 3
+    ML_UTILITY_MIN_HOLDOUT_ROWS: int = 4
     
     # Other settings
     FILE_STORAGE_PATH: str = "./storage"

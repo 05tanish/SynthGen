@@ -19,13 +19,14 @@ PROMPT_SEED_DISCLAIMER = (
 )
 
 
-def _incomplete(reason: str, *, status: str = "INCOMPLETE", **details) -> Dict[str, Any]:
+def _incomplete(reason: str, *, status: str = "INCOMPLETE", reason_code: Optional[str] = None, **details) -> Dict[str, Any]:
     target_col = details.pop("target_column", None)
     result = {
         "status": status,
         "task": details.pop("task_type", None),
         "target_column": target_col,
         "reason": reason,
+        "reason_code": reason_code,
         "metrics": {},
         "metric_differences": {},
         "errors": [] if status == "NOT_EVALUATED" else [{"component": "ml_utility", "message": reason}],
@@ -40,16 +41,103 @@ def _incomplete(reason: str, *, status: str = "INCOMPLETE", **details) -> Dict[s
     return result
 
 
+def detect_target_leakage_heuristics(frame, target_column: str, task_type: str) -> List[Dict[str, str]]:
+    """Heuristic-only target leakage checks (NEVER run on holdout for tuning).
+
+    Checks:
+      1. Exact duplicate feature column matching target.
+      2. Derived-from-target naming signals (e.g. target_copy, label_flag).
+      3. Suspiciously high linear correlation (|Pearson r| >= 0.98).
+      4. Deterministic single-feature functional mapping to target.
+
+    These are heuristics only and cannot guarantee discovery of all leakage.
+    """
+    import numpy as np
+    import pandas as pd
+
+    findings: List[Dict[str, str]] = []
+    if not target_column or target_column not in frame.columns:
+        return findings
+    tgt_lower = str(target_column).lower()
+    derived_tokens = ("copy", "dup", "leak", "encoded", "derived", "proxy", "clone")
+
+    for col in frame.columns:
+        if col == target_column:
+            continue
+        col_str = str(col)
+        col_lower = col_str.lower()
+        pair = frame[[col, target_column]].dropna()
+        if len(pair) < 5:
+            continue
+
+        # 1. Direct duplicate values
+        try:
+            if (pair[col].astype(str) == pair[target_column].astype(str)).all():
+                findings.append({
+                    "feature": col_str,
+                    "check": "duplicate_of_target_heuristic",
+                    "signal": "exact_match_100pct",
+                    "message": f"Potential target leakage (heuristic): feature '{col_str}' directly duplicates '{target_column}'.",
+                })
+                continue
+        except Exception:
+            pass
+
+        # 2. Naming heuristic for derived columns
+        if tgt_lower in col_lower and any(tok in col_lower for tok in derived_tokens):
+            findings.append({
+                "feature": col_str,
+                "check": "derived_name_heuristic",
+                "signal": "name_similarity",
+                "message": f"Potential target leakage (heuristic): feature name '{col_str}' suggests a derivative of '{target_column}'.",
+            })
+
+        if len(pair) < 8:
+            continue
+
+        # 3. Linear correlation heuristic (regression / numeric)
+        if task_type == "regression" and pd.api.types.is_numeric_dtype(pair[col].dtype):
+            x_num = pd.to_numeric(pair[col], errors="coerce")
+            y_num = pd.to_numeric(pair[target_column], errors="coerce")
+            both = x_num.notna() & y_num.notna()
+            if both.sum() >= 8 and x_num[both].std() > 0 and y_num[both].std() > 0:
+                corr = float(x_num[both].corr(y_num[both]))
+                if np.isfinite(corr) and abs(corr) >= 0.98:
+                    findings.append({
+                        "feature": col_str,
+                        "check": "high_correlation_heuristic",
+                        "signal": f"pearson_r={corr:.4f}",
+                        "message": f"Potential target leakage (heuristic): numeric feature '{col_str}' has Pearson r={corr:.4f} with '{target_column}'.",
+                    })
+                    continue
+
+        # 4. Deterministic single-feature mapping
+        if pair[col].nunique() > 1 and pair[col].nunique() < len(pair) * 0.9:
+            max_targets = int(pair.groupby(col)[target_column].nunique().max())
+            if max_targets == 1 and pair[target_column].nunique() > 1:
+                findings.append({
+                    "feature": col_str,
+                    "check": "deterministic_mapping_heuristic",
+                    "signal": "1_to_1_or_many_to_1",
+                    "message": f"Potential target leakage (heuristic): feature '{col_str}' deterministically maps to '{target_column}' on observed training rows.",
+                })
+    return findings
+
+
 def validate_ml_utility_target(
     frame,
     *,
     target_column: Optional[str] = None,
     task_type: Optional[str] = None,
+    min_usable_rows: Optional[int] = None,
+    min_samples_per_class: Optional[int] = None,
+    min_holdout_rows: Optional[int] = None,
+    holdout_rows_available: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Validate whether a target column and task are suitable for ML utility evaluation.
 
-    Never invents or silently guesses a target column. Returns explicit validity,
-    reasons, and warnings (imbalance, missing values, potential target leakage).
+    Uses configurable, task-aware thresholds. Never invents or guesses a target.
+    Leakage heuristics are evaluated on the passed frame (training split only when pre-split).
     """
     import numpy as np
     import pandas as pd
@@ -58,40 +146,50 @@ def validate_ml_utility_target(
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
+            "reason_code": "target_column_missing",
             "reason": "No target column was configured; ML utility will not guess an arbitrary target.",
             "candidate_columns": [str(c) for c in frame.columns],
             "warnings": [],
+            "leakage_heuristics": [],
         }
     target_column = str(target_column).strip()
     if frame.columns.duplicated().any():
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
+            "reason_code": "duplicate_columns",
             "reason": "Duplicate column names prevent unambiguous target selection.",
             "warnings": [],
+            "leakage_heuristics": [],
         }
     if target_column not in frame.columns:
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
+            "reason_code": "target_column_missing",
             "reason": f"Configured target column '{target_column}' does not exist in the dataset.",
             "candidate_columns": [str(c) for c in frame.columns],
             "warnings": [],
+            "leakage_heuristics": [],
         }
     if len(frame.columns) < 2:
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
+            "reason_code": "insufficient_features",
             "reason": "At least one feature column besides the target is required.",
             "warnings": [],
+            "leakage_heuristics": [],
         }
     if task_type not in {"classification", "regression"}:
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
+            "reason_code": "invalid_target_type",
             "reason": "Task type must be explicitly set to 'classification' or 'regression'.",
             "candidate_task_types": ["classification", "regression"],
             "warnings": [],
+            "leakage_heuristics": [],
         }
 
     warnings: List[str] = []
@@ -104,19 +202,33 @@ def validate_ml_utility_target(
             "rows with missing targets are excluded from model training and testing."
         )
     non_null = target_s.dropna()
-    if len(non_null) < 5:
+    req_rows = int(min_usable_rows) if min_usable_rows is not None else 5
+    if len(non_null) < req_rows:
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
-            "reason": f"Only {len(non_null)} usable non-null target row(s) available; at least 5 are required.",
+            "reason_code": "insufficient_seed_rows",
+            "reason": f"Only {len(non_null)} usable non-null target row(s) available; at least {req_rows} are required for {task_type}.",
             "warnings": warnings,
+            "leakage_heuristics": [],
+        }
+    if min_holdout_rows is not None and holdout_rows_available is not None and holdout_rows_available < int(min_holdout_rows):
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason_code": "insufficient_holdout_rows",
+            "reason": f"Only {holdout_rows_available} holdout row(s) available; at least {int(min_holdout_rows)} are required.",
+            "warnings": warnings,
+            "leakage_heuristics": [],
         }
     if non_null.nunique() < 2:
         return {
             "valid": False,
             "status": "NOT_EVALUATED",
+            "reason_code": "constant_target",
             "reason": f"Target column '{target_column}' is constant (only {non_null.nunique()} unique value); ML utility cannot be computed.",
             "warnings": warnings,
+            "leakage_heuristics": [],
         }
 
     if task_type == "regression":
@@ -126,21 +238,37 @@ def validate_ml_utility_target(
             return {
                 "valid": False,
                 "status": "NOT_EVALUATED",
+                "reason_code": "invalid_target_type",
                 "reason": f"Regression target '{target_column}' contains {invalid_count} non-numeric or non-finite value(s).",
                 "warnings": warnings,
+                "leakage_heuristics": [],
             }
         if float(np.var(nums.to_numpy(dtype=float))) == 0.0:
             return {
                 "valid": False,
                 "status": "NOT_EVALUATED",
+                "reason_code": "constant_target",
                 "reason": f"Regression target '{target_column}' has zero variance.",
                 "warnings": warnings,
+                "leakage_heuristics": [],
             }
     else:
         counts = non_null.map(_class_token).value_counts()
         min_count = int(counts.min())
         max_count = int(counts.max())
         ratio = float(max_count / min_count) if min_count > 0 else float("inf")
+        if min_samples_per_class is not None and min_count < int(min_samples_per_class):
+            return {
+                "valid": False,
+                "status": "NOT_EVALUATED",
+                "reason_code": "too_few_samples_per_class",
+                "reason": (
+                    f"Smallest class in '{target_column}' has only {min_count} example(s); "
+                    f"at least {int(min_samples_per_class)} per class are required for reliable classification evaluation."
+                ),
+                "warnings": warnings,
+                "leakage_heuristics": [],
+            }
         if ratio >= 5.0:
             warnings.append(
                 f"Highly imbalanced classification target (majority:minority ratio {ratio:.1f}:1). "
@@ -152,37 +280,19 @@ def validate_ml_utility_target(
                 "stratified splitting may not be feasible and evaluation variance will be high."
             )
 
-    # Lightweight target-leakage heuristic warning
-    for col in frame.columns:
-        if col == target_column:
-            continue
-        pair = frame[[col, target_column]].dropna()
-        if len(pair) < 8:
-            continue
-        if task_type == "regression" and pd.api.types.is_numeric_dtype(pair[col].dtype):
-            x_num = pd.to_numeric(pair[col], errors="coerce")
-            y_num = pd.to_numeric(pair[target_column], errors="coerce")
-            both = x_num.notna() & y_num.notna()
-            if both.sum() >= 8 and x_num[both].std() > 0 and y_num[both].std() > 0:
-                corr = float(x_num[both].corr(y_num[both]))
-                if np.isfinite(corr) and abs(corr) >= 0.98:
-                    warnings.append(
-                        f"Potential target leakage: numeric feature '{col}' has Pearson r={corr:.4f} with '{target_column}'."
-                    )
-        elif pair[col].nunique() > 1 and pair[col].nunique() < len(pair) * 0.9:
-            max_targets = int(pair.groupby(col)[target_column].nunique().max())
-            if max_targets == 1 and pair[target_column].nunique() > 1:
-                warnings.append(
-                    f"Potential target leakage: feature '{col}' deterministically maps to '{target_column}' on observed rows."
-                )
+    leakage_findings = detect_target_leakage_heuristics(frame, target_column, task_type)
+    for finding in leakage_findings:
+        warnings.append(finding["message"])
 
     return {
         "valid": True,
         "status": "VALID",
+        "reason_code": None,
         "target_column": target_column,
         "task_type": task_type,
         "usable_rows": int(len(non_null)),
         "warnings": warnings,
+        "leakage_heuristics": leakage_findings,
     }
 
 
@@ -255,6 +365,9 @@ def evaluate_ml_utility(
     enabled: bool = True,
     prompt_seed_mode: bool = False,
     reference_source: Optional[str] = None,
+    min_usable_rows: Optional[int] = None,
+    min_samples_per_class: Optional[int] = None,
+    min_holdout_rows: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Evaluate TRTR and TSTR on one fixed holdout from reference data.
 
@@ -331,23 +444,24 @@ def evaluate_ml_utility(
     pre_split = real_train_data is not None and real_test_data is not None
     reference_for_schema = real_train_data if pre_split else real_data
 
-    # Validate target variation, usability, imbalance, and leakage signals.
-    # Only gate with NOT_EVALUATED in prompt_seed_mode so existing uploaded-reference
-    # evaluation semantics and contracts remain 100% backward compatible.
-    validation_frame = (
-        pd.concat([real_train_data, real_test_data], ignore_index=True)
-        if pre_split
-        else real_data
-    )
+    # Run target eligibility & leakage heuristics STRICTLY on the training split
+    # when pre-split partitions are supplied so holdout rows never influence checks.
+    leakage_frame = real_train_data if pre_split else real_data
     target_check = validate_ml_utility_target(
-        validation_frame,
+        leakage_frame,
         target_column=target_column,
         task_type=task_type,
+        min_usable_rows=min_usable_rows,
+        min_samples_per_class=min_samples_per_class,
+        min_holdout_rows=min_holdout_rows,
+        holdout_rows_available=int(len(real_test_data)) if pre_split else None,
     )
     target_validation_warnings: List[str] = list(target_check.get("warnings") or [])
+    leakage_heuristics: List[Dict[str, str]] = list(target_check.get("leakage_heuristics") or [])
     if prompt_seed_mode and not target_check["valid"]:
         return _fail_eval(
             target_check["reason"],
+            reason_code=target_check.get("reason_code"),
             target_column=target_column,
             task_type=task_type,
             random_seed=random_seed,
@@ -560,7 +674,8 @@ def evaluate_ml_utility(
         y_synthetic_train = y_synth_num.to_numpy(dtype=float)
         class_display = None
 
-    # Optional equal-training-size subsampling for fair TRTR vs TSTR comparison
+    # Reproducible training-size matching for fair TRTR vs TSTR comparison
+    original_synthetic_training_rows = int(len(synth_train_x))
     size_matched = False
     if match_training_size and len(synth_train_x) > len(real_train_x):
         rng = np.random.default_rng(int(random_seed))
@@ -816,11 +931,13 @@ def evaluate_ml_utility(
         "train_size": int(len(train_frame)),
         "holdout_size": int(len(test_frame)),
         "random_seed": int(seeds_to_run[0]),
+        "leakage_heuristics": leakage_heuristics,
         "dataset_sizes": {
             "real_rows": int(len(train_frame) + len(test_frame)),
             "real_training_rows": int(len(train_frame)),
             "real_test_rows": int(len(test_frame)),
             "synthetic_rows": int(len(synthetic_data)),
+            "original_synthetic_training_rows": original_synthetic_training_rows,
             "synthetic_training_rows": int(len(synth_train_x)),
             "synthetic_rows_with_unseen_target_class": unseen_synthetic_target_rows,
             "training_size_matched": size_matched,
