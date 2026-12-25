@@ -15,7 +15,9 @@ from typing import Any, Dict, List, Optional, Tuple
 import pandas as pd
 
 from app.tools.benchmark_registry import (
+    BENCHMARK_REGISTRY,
     BenchmarkAcquisitionError,
+    _safe_cache_paths,
     acquire_benchmark_dataset,
     get_benchmark_spec,
 )
@@ -337,3 +339,120 @@ def evaluate_against_independent_benchmark(
         "warnings": warnings,
         "limitations": [BENCHMARK_EVAL_DISCLAIMER, *(ml_res.get("limitations") or [])],
     }
+
+
+def find_and_evaluate_internal_benchmark(
+    synthetic_df: pd.DataFrame,
+    *,
+    expected_task_type: Optional[str] = None,
+    expected_target_name: Optional[str] = None,
+    random_seed: int = 42,
+    test_size: float = 0.2,
+    match_training_size: bool = True,
+    min_usable_rows: int = 20,
+    min_samples_per_class: int = 3,
+    min_holdout_rows: int = 4,
+    evaluation_run_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Internal-only automatic benchmark lookup using locally cached registry entries only.
+
+    Guarantees:
+    - Never performs external network downloads during normal user jobs.
+    - Never touches seed generation, SDV training, or model tuning.
+    - Matches strictly on task type, target column semantics, full feature presence,
+      and data-type compatibility — never guesses unrelated targets.
+    - Records `status='NOT_EVALUATED'` with an explicit reason when no cached
+      compatible benchmark is available.
+    """
+    if synthetic_df is None or synthetic_df.empty:
+        return _not_evaluated(
+            "empty_synthetic_data",
+            "Synthetic dataset is empty; internal benchmark evaluation skipped.",
+        )
+
+    if not expected_target_name:
+        return _not_evaluated(
+            "no_target_for_internal_benchmark",
+            "No target column was configured; cannot match an independent benchmark safely.",
+        )
+
+    target_lower = expected_target_name.strip().lower()
+    cached_checked: List[str] = []
+    incompatibility_reasons: List[str] = []
+
+    for bid, spec in BENCHMARK_REGISTRY.items():
+        if not spec.target_column or spec.task_type not in {"classification", "regression"}:
+            continue
+        if expected_task_type and expected_task_type != spec.task_type:
+            continue
+        if spec.target_column.strip().lower() != target_lower:
+            continue
+
+        try:
+            data_path, meta_path = _safe_cache_paths(spec)
+        except BenchmarkAcquisitionError:
+            continue
+        if not (data_path.exists() and meta_path.exists()):
+            continue
+
+        cached_checked.append(bid)
+        try:
+            bench_df, _csv_bytes, bench_meta = acquire_benchmark_dataset(bid)
+        except BenchmarkAcquisitionError as exc:
+            incompatibility_reasons.append(f"{bid}: cache_load_failed ({exc})")
+            continue
+
+        if spec.target_column not in bench_df.columns:
+            incompatibility_reasons.append(f"{bid}: target_missing")
+            continue
+
+        # Map exact target/feature columns safely (case-insensitive exact match only).
+        synth_lookup = {str(c).strip().lower(): str(c) for c in synthetic_df.columns}
+        mapping: Dict[str, str] = {}
+        missing: List[str] = []
+        for col in bench_df.columns:
+            matched_synth = synth_lookup.get(str(col).strip().lower())
+            if matched_synth is None:
+                missing.append(str(col))
+            else:
+                mapping[str(col)] = matched_synth
+        if missing:
+            incompatibility_reasons.append(f"{bid}: missing_columns={missing[:5]}")
+            continue
+
+        result = evaluate_against_independent_benchmark(
+            synthetic_df,
+            benchmark_id=bid,
+            benchmark_target_column=spec.target_column,
+            benchmark_feature_mapping=mapping,
+            expected_task_type=expected_task_type or spec.task_type,
+            expected_target_name=spec.target_column,
+            random_seed=random_seed,
+            test_size=test_size,
+            match_training_size=match_training_size,
+            min_usable_rows=min_usable_rows,
+            min_samples_per_class=min_samples_per_class,
+            min_holdout_rows=min_holdout_rows,
+            evaluation_run_id=evaluation_run_id,
+            benchmark_df=bench_df,
+            benchmark_meta=bench_meta,
+        )
+        if result.get("status") == "COMPLETED":
+            return result
+        incompatibility_reasons.append(f"{bid}: {result.get('reason_code') or 'incompatible'}")
+
+    if not cached_checked:
+        return _not_evaluated(
+            "no_compatible_benchmark",
+            "No cached independent benchmark matched the task and target column.",
+            compatibility={"compatible": False, "candidates_checked": 0},
+        )
+    return _not_evaluated(
+        "no_compatible_benchmark",
+        f"Checked {len(cached_checked)} cached benchmark candidate(s); none passed compatibility ({'; '.join(incompatibility_reasons[:5])}).",
+        compatibility={
+            "compatible": False,
+            "candidates_checked": len(cached_checked),
+            "details": incompatibility_reasons,
+        },
+    )

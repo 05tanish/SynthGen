@@ -14,7 +14,7 @@ from app.graph import nodes
 from app.graph.routers import should_optimize
 from app.schemas.dataset import truncate_json_data
 from app.schemas.evaluation import AcceptanceStatus, EvaluationReport, EvaluationStatus
-from app.tools.acceptance_policy import evaluate_acceptance_policy, iteration_objective_key
+from app.tools.acceptance_policy import automatic_policy_for_context, evaluate_acceptance_policy, iteration_objective_key
 from app.tools.data_quality_evaluator import evaluate_data_quality
 from app.tools.ml_utility_evaluator import evaluate_ml_utility
 from app.tools.privacy_checker import evaluate_privacy_risk
@@ -299,6 +299,129 @@ def test_acceptance_policy_explicit_outcomes_and_incomplete_never_accepted():
     )
     assert rejected.status == AcceptanceStatus.REJECTED
     assert rejected.accepted is False
+
+
+def test_system_automatic_assessment_checks_structure_without_universal_metric_limits():
+    decision = evaluate_acceptance_policy(
+        evaluation_status="COMPLETED",
+        evaluation_mode="standard_reference",
+        schema_details={"status": "COMPLETED", "valid": True, "missing_columns": [], "columns": []},
+        data_quality_details={"status": "COMPLETED", "metrics": {"invalid_values": {"total_invalid_or_non_finite_numeric": 0}}},
+        statistical_details={"status": "COMPLETED", "columns": {}},
+        privacy_details={"status": "COMPLETED", "metrics": {"exact_match": {"synthetic_rows_with_real_match": 0}}},
+        ml_utility_details={"status": "SKIPPED", "reason": "No prediction target was identified."},
+        robustness_details={"status": "COMPLETED", "metrics": {"total_constraints_checked": 0}},
+        policy="automatic",
+    )
+    assert decision.status == AcceptanceStatus.ACCEPTED
+    assert decision.policy_configured is True
+    assert {check.criterion for check in decision.checks} == {
+        "schema_valid", "no_missing_columns", "no_incompatible_types", "valid_generated_values", "no_exact_row_copies"
+    }
+    assert all(check.status == "PASS" for check in decision.checks)
+    # No distribution or ML score cutoff is silently invented.
+    assert not {"max_tvd_per_column", "max_trtr_tstr_f1_drop"} & {
+        check.criterion for check in decision.checks
+    }
+
+
+def test_automatic_assessment_does_not_pass_unavailable_or_failed_required_structure():
+    skipped = evaluate_acceptance_policy(
+        evaluation_status="COMPLETED",
+        evaluation_mode="standard_reference",
+        schema_details={"status": "SKIPPED"},
+        data_quality_details={"status": "SKIPPED", "metrics": {}},
+        statistical_details={"status": "SKIPPED"},
+        privacy_details={"status": "SKIPPED"},
+        ml_utility_details={"status": "SKIPPED"},
+        robustness_details={"status": "SKIPPED"},
+        policy="automatic",
+    )
+    assert skipped.status == AcceptanceStatus.UNDETERMINED
+    assert skipped.accepted is None
+    assert all(check.status != "PASS" for check in skipped.checks)
+
+    invalid = evaluate_acceptance_policy(
+        evaluation_status="COMPLETED",
+        evaluation_mode="standard_reference",
+        schema_details={"status": "COMPLETED", "valid": False, "issues": ["missing field"], "missing_columns": ["city"], "columns": []},
+        data_quality_details={"status": "COMPLETED", "metrics": {"invalid_values": {"total_invalid_or_non_finite_numeric": 0}}},
+        statistical_details={"status": "COMPLETED", "columns": {}},
+        privacy_details={"status": "COMPLETED", "metrics": {"exact_match": {"synthetic_rows_with_real_match": 0}}},
+        ml_utility_details={"status": "SKIPPED"},
+        robustness_details={"status": "COMPLETED", "metrics": {"total_constraints_checked": 0}},
+        policy="automatic",
+    )
+    assert invalid.status == AcceptanceStatus.REJECTED
+    assert invalid.accepted is False
+
+    copied_rows = evaluate_acceptance_policy(
+        evaluation_status="COMPLETED",
+        evaluation_mode="standard_reference",
+        schema_details={"status": "COMPLETED", "valid": True, "missing_columns": [], "columns": []},
+        data_quality_details={"status": "COMPLETED", "metrics": {"invalid_values": {"total_invalid_or_non_finite_numeric": 2}}},
+        statistical_details={"status": "COMPLETED", "columns": {}},
+        privacy_details={"status": "COMPLETED", "metrics": {"exact_match": {"synthetic_rows_with_real_match": 1}}},
+        ml_utility_details={"status": "SKIPPED"},
+        robustness_details={"status": "COMPLETED", "metrics": {"total_constraints_checked": 0}},
+        policy="automatic",
+    )
+    assert copied_rows.status == AcceptanceStatus.REJECTED
+    assert copied_rows.accepted is False
+    assert {check.criterion for check in copied_rows.checks if check.status == "FAIL"} == {
+        "valid_generated_values", "no_exact_row_copies"
+    }
+
+
+def test_no_manual_policy_is_not_approved_and_incomplete_evaluation_stays_incomplete():
+    inputs = {
+        "evaluation_mode": "standard_reference",
+        "schema_details": {"status": "COMPLETED", "valid": True, "missing_columns": [], "columns": []},
+        "data_quality_details": {"status": "COMPLETED", "metrics": {"invalid_values": {"total_invalid_or_non_finite_numeric": 0}}},
+        "statistical_details": {"status": "COMPLETED", "columns": {}},
+        "privacy_details": {"status": "COMPLETED", "metrics": {"exact_match": {"synthetic_rows_with_real_match": 0}}},
+        "ml_utility_details": {"status": "SKIPPED"},
+        "robustness_details": {"status": "COMPLETED", "metrics": {}},
+    }
+    no_policy = evaluate_acceptance_policy(evaluation_status="COMPLETED", policy="none", **inputs)
+    assert no_policy.policy_configured is False
+    assert no_policy.status == AcceptanceStatus.UNDETERMINED
+    assert no_policy.accepted is None
+
+    incomplete = evaluate_acceptance_policy(evaluation_status="INCOMPLETE", policy="automatic", **inputs)
+    assert incomplete.status == AcceptanceStatus.UNDETERMINED
+    assert incomplete.accepted is None
+
+
+def test_automatic_ml_requirements_only_apply_with_inferred_use_and_valid_target():
+    no_target = automatic_policy_for_context(
+        "automatic", intended_task="ml_benchmark", target_column=None, task_type=None
+    )
+    assert no_target == "automatic"
+
+    ml_policy = automatic_policy_for_context(
+        "automatic", intended_task="ml_benchmark", target_column="label", task_type="classification"
+    )
+    assert ml_policy["profile"] == "automatic"
+    assert ml_policy["require_ml_utility"] is True
+    assert ml_policy["require_strict_validation_for_ml"] is True
+    assert ml_policy["max_trtr_tstr_f1_drop"] == 0.15
+
+    prompt_seed = evaluate_acceptance_policy(
+        evaluation_status="COMPLETED",
+        evaluation_mode="prompt_seed",
+        schema_details={"status": "COMPLETED", "valid": True, "missing_columns": [], "columns": []},
+        data_quality_details={"status": "COMPLETED", "metrics": {"invalid_values": {"total_invalid_or_non_finite_numeric": 0}}},
+        statistical_details={"status": "COMPLETED"},
+        privacy_details={"status": "COMPLETED", "metrics": {"exact_match": {"synthetic_rows_with_real_match": 0}}},
+        ml_utility_details={"status": "COMPLETED", "task": "classification", "metrics": {"TRTR": {"f1_weighted": 0.9}, "TSTR": {"f1_weighted": 0.9}}},
+        robustness_details={"status": "COMPLETED", "metrics": {"total_constraints_checked": 0}},
+        policy=ml_policy,
+        holdout_isolated=True,
+    )
+    assert prompt_seed.status == AcceptanceStatus.UNDETERMINED
+    assert prompt_seed.accepted is None
+    assert any(check.criterion == "evidence_category_allowed" and check.status == "UNDETERMINED" for check in prompt_seed.checks)
 
 
 def test_router_only_optimizes_completed_rejected_within_budget():

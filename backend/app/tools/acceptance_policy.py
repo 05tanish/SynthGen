@@ -45,6 +45,14 @@ def classify_evidence_category(
 
 POLICY_PROFILES: Dict[str, Dict[str, Any]] = {
     "none": {},
+    # System-owned baseline for ordinary runs. It checks exact, observable
+    # structural requirements and zero exact row copies only. No universal
+    # distribution or ML score cutoff is inferred; expert profiles remain selectable.
+    "automatic": {
+        "require_schema_valid": True,
+        "require_no_missing_columns": True,
+        "require_no_incompatible_types": True,
+    },
     "schema_conformance": {
         "require_schema_valid": True,
         "require_no_missing_columns": True,
@@ -118,6 +126,30 @@ def resolve_acceptance_policy(raw_policy: Any) -> AcceptancePolicy:
     return AcceptancePolicy(profile="none")
 
 
+def automatic_policy_for_context(
+    raw_policy: Any,
+    *,
+    intended_task: Optional[str],
+    target_column: Optional[str],
+    task_type: Optional[str],
+) -> Any:
+    """Select the existing ML requirements only for an explicit ML use case
+    with an identified target and supported task. Other purposes use the
+    automatic structural/value baseline without invented score cutoffs.
+    """
+    if (
+        str(raw_policy or "").strip().lower() != "automatic"
+        or intended_task != "ml_benchmark"
+        or not target_column
+        or task_type not in {"classification", "regression"}
+    ):
+        return raw_policy
+    return {
+        "profile": "automatic",
+        **POLICY_PROFILES["ml_development"],
+    }
+
+
 def evaluate_acceptance_policy(
     *,
     evaluation_status: str,
@@ -127,6 +159,7 @@ def evaluate_acceptance_policy(
     privacy_details: Dict[str, Any],
     ml_utility_details: Dict[str, Any],
     robustness_details: Dict[str, Any],
+    data_quality_details: Optional[Dict[str, Any]] = None,
     policy: Any = None,
     holdout_isolated: bool = False,
     requested_evaluation_mode: Optional[str] = None,
@@ -293,6 +326,94 @@ def evaluate_acceptance_policy(
             direction="must equal 0",
             reason="All shared column type families match." if not incompatible else f"Incompatible columns: {incompatible}",
         ))
+
+    # Automatic baseline requirements use exact structural/value checks. They
+    # do not impose arbitrary distribution, privacy, or ML score thresholds.
+    if resolved.profile == "automatic":
+        quality = data_quality_details or {}
+        quality_metrics = quality.get("metrics") or {}
+        invalid_values = (quality_metrics.get("invalid_values") or {}).get(
+            "total_invalid_or_non_finite_numeric"
+        )
+        if quality.get("status") != "COMPLETED" or invalid_values is None:
+            checks.append(PolicyCheckResult(
+                criterion="valid_generated_values",
+                component="data_quality",
+                status="UNDETERMINED",
+                actual_value=quality.get("status", "UNKNOWN"),
+                threshold=0,
+                direction="must contain no invalid numeric values",
+                reason="The generated-value check did not complete, so value quality could not be confirmed.",
+            ))
+        else:
+            invalid_values = int(invalid_values)
+            checks.append(PolicyCheckResult(
+                criterion="valid_generated_values",
+                component="data_quality",
+                status="PASS" if invalid_values == 0 else "FAIL",
+                actual_value=invalid_values,
+                threshold=0,
+                direction="must equal 0",
+                reason=(
+                    "No invalid numeric values were detected."
+                    if invalid_values == 0
+                    else f"{invalid_values} generated numeric value(s) could not be read as valid numbers."
+                ),
+            ))
+
+        robustness_metrics = robustness_details.get("metrics") or {}
+        constraints_checked = robustness_metrics.get("total_constraints_checked")
+        if constraints_checked is not None and int(constraints_checked) > 0:
+            failed_constraints = robustness_metrics.get("failed_constraints")
+            if robustness_details.get("status") != "COMPLETED" or failed_constraints is None:
+                constraint_status = "UNDETERMINED"
+                reason = "Detected data constraints could not all be checked."
+            else:
+                constraint_status = "PASS" if int(failed_constraints) == 0 else "FAIL"
+                reason = (
+                    "All detected data constraints passed."
+                    if int(failed_constraints) == 0
+                    else f"{int(failed_constraints)} detected data constraint(s) were not met."
+                )
+            checks.append(PolicyCheckResult(
+                criterion="detected_constraints",
+                component="robustness_constraints",
+                status=constraint_status,
+                actual_value=failed_constraints,
+                threshold=0,
+                direction="failed constraints must equal 0",
+                reason=reason,
+            ))
+
+        privacy = privacy_details or {}
+        exact_matches = ((privacy.get("metrics") or {}).get("exact_match") or {}).get(
+            "synthetic_rows_with_real_match"
+        )
+        if privacy.get("status") != "COMPLETED" or exact_matches is None:
+            checks.append(PolicyCheckResult(
+                criterion="no_exact_row_copies",
+                component="privacy_risk",
+                status="UNDETERMINED",
+                actual_value=privacy.get("status", "UNKNOWN"),
+                threshold=0,
+                direction="must find no exact reference-row copies",
+                reason="The exact-copy check did not complete, so this risk indicator could not be confirmed.",
+            ))
+        else:
+            exact_matches = int(exact_matches)
+            checks.append(PolicyCheckResult(
+                criterion="no_exact_row_copies",
+                component="privacy_risk",
+                status="PASS" if exact_matches == 0 else "FAIL",
+                actual_value=exact_matches,
+                threshold=0,
+                direction="must equal 0 exact copies",
+                reason=(
+                    "No exact reference-row copies were detected. This is an empirical risk indicator, not an anonymity guarantee."
+                    if exact_matches == 0
+                    else f"{exact_matches} generated row(s) exactly match a reference row."
+                ),
+            ))
 
     # 2. Robustness / constraint violation rate
     if resolved.max_constraint_violation_rate is not None:
@@ -743,11 +864,11 @@ def determine_release_status(
             False,
             "Evaluation failed; artifact cannot be approved for automatic release.",
         )
-    if policy_configured is False:
+    if policy_configured is not True:
         return (
             ReleaseStatus.UNAPPROVED_NO_POLICY.value,
             False,
-            "No acceptance policy was configured; artifact may be inspected but is not quality-approved.",
+            "No quality requirements were configured for this assessment; artifact is not quality-approved.",
         )
     if ev == "COMPLETED" and acc == AcceptanceStatus.ACCEPTED.value:
         return (

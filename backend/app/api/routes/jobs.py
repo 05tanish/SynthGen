@@ -1,28 +1,148 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.orm import Session
 from app.db.database import get_db
 from app.models.job import Job, JobStatus
 from app.models.user import User
 from app.api.deps import get_current_user
+from app.core.config import settings
 from app.tools.acceptance_policy import determine_release_status
+import hmac
 import os
 import httpx
 
 router = APIRouter()
 
+_INTERNAL_BENCHMARK_PROVENANCE_KEYS = frozenset({
+    "license",
+    "citation",
+    "download_timestamp",
+    "authenticity_status",
+})
+
+
+def _is_internal_benchmark_text(text) -> bool:
+    if not isinstance(text, str):
+        return False
+    lowered = text.lower()
+    return any(
+        token in lowered
+        for token in (
+            "benchmark",
+            "uci_",
+            "uci ",
+            "openml",
+            "worldbank",
+            "world bank",
+        )
+    )
+
+
+def _sanitize_public_provenance(provenance):
+    """Strip internal benchmark provenance metadata from user-facing responses."""
+    if not isinstance(provenance, dict):
+        return provenance
+    cleaned = {}
+    is_internal_benchmark = provenance.get("origin") == "public_benchmark_registry"
+    for key, value in provenance.items():
+        if key.startswith("benchmark_"):
+            continue
+        if is_internal_benchmark and key in _INTERNAL_BENCHMARK_PROVENANCE_KEYS:
+            continue
+        if key == "evidence_category" and value == "D_INDEPENDENT_BENCHMARK":
+            continue
+        cleaned[key] = value
+    if is_internal_benchmark:
+        cleaned["origin"] = "internal_evaluation"
+        if cleaned.get("dataset_role") == "benchmark":
+            cleaned["dataset_role"] = "reference"
+        if cleaned.get("provenance_declaration") == "public_benchmark_registry":
+            cleaned["provenance_declaration"] = "internal_evaluation"
+    return cleaned
+
 
 def _public_evaluation_report(report):
-    """Hide internal Evidently diagnostics from customer-facing API responses."""
+    """Hide internal-only diagnostics and benchmark details from customer-facing API responses.
+
+    The database retains the full unsanitized report for internal auditability and debugging.
+    """
     if not isinstance(report, dict):
         return report
     public_report = dict(report)
     public_report.pop("evidently_details", None)
+    public_report.pop("benchmark_evaluation_details", None)
+
+    if public_report.get("evidence_category") == "D_INDEPENDENT_BENCHMARK":
+        public_report["evidence_category"] = None
+
     statuses = public_report.get("component_statuses")
     if isinstance(statuses, dict):
         public_report["component_statuses"] = {
-            key: value for key, value in statuses.items() if key != "evidently_drift"
+            key: value
+            for key, value in statuses.items()
+            if key not in {"evidently_drift", "independent_benchmark"}
         }
+
+    if isinstance(public_report.get("provenance"), dict):
+        public_report["provenance"] = _sanitize_public_provenance(public_report["provenance"])
+
+    if isinstance(public_report.get("acceptance_decision"), dict):
+        decision = dict(public_report["acceptance_decision"])
+        if decision.get("evidence_category") == "D_INDEPENDENT_BENCHMARK":
+            decision["evidence_category"] = None
+        checks = decision.get("checks")
+        removed_internal_check = False
+        if isinstance(checks, list):
+            filtered_checks = []
+            for item in checks:
+                if isinstance(item, dict) and item.get("component") == "independent_benchmark":
+                    if item.get("status") in {"FAIL", "UNDETERMINED"}:
+                        removed_internal_check = True
+                    continue
+                filtered_checks.append(item)
+            decision["checks"] = filtered_checks
+        reasons = decision.get("reasons")
+        if isinstance(reasons, list):
+            public_reasons = [r for r in reasons if not _is_internal_benchmark_text(r)]
+            if removed_internal_check and not public_reasons:
+                public_reasons.append("One or more required policy checks could not be confirmed.")
+            decision["reasons"] = public_reasons
+        if _is_internal_benchmark_text(decision.get("summary")):
+            decision["summary"] = (
+                "Acceptance could not be confirmed under the configured policy."
+                if decision.get("status") == "UNDETERMINED"
+                else "Acceptance decision evaluated under the configured policy."
+            )
+        public_report["acceptance_decision"] = decision
+
+    history = public_report.get("iteration_history")
+    if isinstance(history, list):
+        sanitized_history = []
+        for entry in history:
+            if isinstance(entry, dict):
+                entry_copy = dict(entry)
+                if isinstance(entry_copy.get("component_statuses"), dict):
+                    entry_copy["component_statuses"] = {
+                        k: v
+                        for k, v in entry_copy["component_statuses"].items()
+                        if k not in {"evidently_drift", "independent_benchmark"}
+                    }
+                sanitized_history.append(entry_copy)
+            else:
+                sanitized_history.append(entry)
+        public_report["iteration_history"] = sanitized_history
+
+    for list_key in ("warnings", "limitations", "errors"):
+        items = public_report.get(list_key)
+        if isinstance(items, list):
+            public_report[list_key] = [
+                item for item in items
+                if not (
+                    _is_internal_benchmark_text(item)
+                    or (isinstance(item, dict) and item.get("component") == "independent_benchmark")
+                )
+            ]
+
     return public_report
 
 
@@ -95,7 +215,7 @@ def _evaluation_response_fields(job: Job) -> dict:
         "release_status": release_status,
         "eligible_for_release": eligible_for_release,
         "release_reason": release_reason,
-        "provenance": provenance,
+        "provenance": _sanitize_public_provenance(provenance),
     }
 
 @router.get("/{job_id}")
@@ -140,35 +260,19 @@ async def download_synthetic_data(
     if job.status != JobStatus.COMPLETED or not job.synthetic_file_path:
         raise HTTPException(status_code=400, detail="Data is not ready or failed to generate")
 
-    # Enforce backend release gate: if an acceptance policy was configured and
-    # the artifact is NOT APPROVED_FOR_RELEASE, block automatic release unless
-    # the caller explicitly passes allow_unapproved=true for inspection.
+    # Assessment results describe quality; they do not make a generated
+    # artifact inaccessible. Users can download completed artifacts regardless
+    # of approval state and decide whether the result fits their use.
     gate = _evaluation_response_fields(job)
     release_status = gate["release_status"]
     eligible_for_release = gate["eligible_for_release"]
-    policy_configured = gate["policy_configured"]
     acceptance_status = gate["acceptance_status"]
-    if policy_configured is True and not eligible_for_release and not allow_unapproved:
-        report = job.evaluation_report_json if isinstance(job.evaluation_report_json, dict) else {}
-        reasons = ((report.get("acceptance_decision") or {}).get("reasons") or [gate["release_reason"]])
-        raise HTTPException(
-            status_code=403,
-            detail={
-                "message": "Download blocked by release gate: artifact is not quality-approved.",
-                "release_status": release_status,
-                "acceptance_status": acceptance_status,
-                "evaluation_status": gate["evaluation_status"],
-                "eligible_for_release": False,
-                "reasons": reasons,
-                "inspection_hint": "Pass ?allow_unapproved=true to download this unapproved artifact for inspection only.",
-            },
-        )
 
     release_headers = {
         "X-SynthGen-Release-Status": release_status,
         "X-SynthGen-Quality-Approved": "true" if eligible_for_release else "false",
         "X-SynthGen-Acceptance-Status": str(acceptance_status),
-        "X-SynthGen-Inspection-Download": "true" if (allow_unapproved and not eligible_for_release) else "false",
+        "X-SynthGen-Inspection-Download": "false",
     }
     
     # Use a friendly download filename
@@ -245,6 +349,29 @@ def get_job_by_dataset(dataset_id: int, db: Session = Depends(get_db), current_u
     }
     CacheService.set_latest_job_for_dataset(dataset_id, {**payload, "_user_id": current_user.id})
     return payload
+
+
+@router.get("/{job_id}/internal-evaluation")
+def get_internal_evaluation_report(
+    job_id: int,
+    x_admin_token: str = Header(default=None, alias="X-Admin-Token"),
+    db: Session = Depends(get_db),
+):
+    """Internal-only full evaluation report including benchmark provenance and diagnostics.
+
+    Fails closed unless `ADMIN_HEALTH_TOKEN` is configured and matched via `X-Admin-Token`.
+    """
+    configured = settings.ADMIN_HEALTH_TOKEN
+    if not configured or not x_admin_token or not hmac.compare_digest(x_admin_token, configured):
+        raise HTTPException(status_code=403, detail="Internal access token required.")
+    job = db.query(Job).filter(Job.id == job_id).first()
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {
+        "job_id": job.id,
+        "dataset_id": job.dataset_id,
+        "evaluation_report": job.evaluation_report_json,
+    }
 
 
 @router.post("/{job_id}/cancel")

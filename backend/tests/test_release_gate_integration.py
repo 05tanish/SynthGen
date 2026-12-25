@@ -246,6 +246,19 @@ def test_acceptance_policy_rejects_when_require_strict_validation_not_met():
     assert any("strict_validation" in r for r in decision.reasons)
 
 
+def test_accepted_legacy_report_without_explicit_policy_is_not_auto_approved():
+    release, approved, reason = determine_release_status(
+        generation_status="completed",
+        evaluation_status="COMPLETED",
+        acceptance_status="ACCEPTED",
+        policy_configured=None,
+        artifact_available=True,
+    )
+    assert release == ReleaseStatus.UNAPPROVED_NO_POLICY.value
+    assert approved is False
+    assert "No quality requirements" in reason
+
+
 # ── 4. Robustness Preparation Preserves Imperfect Data ────────────────────────
 
 def test_robustness_preparation_preserves_missing_duplicates_and_outliers(tmp_path):
@@ -318,7 +331,7 @@ def test_prompt_seed_evaluation_includes_llm_reference_disclaimer(tmp_path):
     assert any("LLM-generated seed" in lim for lim in report["limitations"])
 
 
-# ── 7. Mandatory Backend Release Gate on Download Endpoint ────────────────────
+# ── 7. Quality assessment never blocks artifact download ─────────────────────
 
 class _FakeQuery:
     def __init__(self, result):
@@ -345,16 +358,16 @@ class _FakeDB:
 
 
 @pytest.mark.parametrize(
-    ("eval_status", "acc_status", "policy_cfg", "expected_default_code", "expected_release", "expected_approved"),
+    ("eval_status", "acc_status", "policy_cfg", "expected_release", "expected_approved"),
     [
-        ("COMPLETED", "ACCEPTED", True, 200, ReleaseStatus.APPROVED_FOR_RELEASE.value, "true"),
-        ("COMPLETED", "REJECTED", True, 403, ReleaseStatus.BLOCKED_REJECTED.value, "false"),
-        ("COMPLETED", "UNDETERMINED", True, 403, ReleaseStatus.BLOCKED_UNDETERMINED.value, "false"),
-        ("COMPLETED", "UNDETERMINED", False, 200, ReleaseStatus.UNAPPROVED_NO_POLICY.value, "false"),
+        ("COMPLETED", "ACCEPTED", True, ReleaseStatus.APPROVED_FOR_RELEASE.value, "true"),
+        ("COMPLETED", "REJECTED", True, ReleaseStatus.BLOCKED_REJECTED.value, "false"),
+        ("COMPLETED", "UNDETERMINED", True, ReleaseStatus.BLOCKED_UNDETERMINED.value, "false"),
+        ("COMPLETED", "UNDETERMINED", False, ReleaseStatus.UNAPPROVED_NO_POLICY.value, "false"),
     ],
 )
-def test_download_endpoint_enforces_release_gate(
-    tmp_path, eval_status, acc_status, policy_cfg, expected_default_code, expected_release, expected_approved
+def test_download_endpoint_allows_completed_artifact_for_any_assessment_state(
+    tmp_path, eval_status, acc_status, policy_cfg, expected_release, expected_approved
 ):
     synth_file = tmp_path / "artifact.csv"
     synth_file.write_text("a,b\n1,2\n")
@@ -383,22 +396,10 @@ def test_download_endpoint_enforces_release_gate(
     try:
         client = TestClient(app)
         resp = client.get("/api/jobs/99/download")
-        assert resp.status_code == expected_default_code
-        if expected_default_code == 200:
-            assert resp.headers["X-SynthGen-Release-Status"] == expected_release
-            assert resp.headers["X-SynthGen-Quality-Approved"] == expected_approved
-            assert resp.headers["X-SynthGen-Inspection-Download"] == "false"
-        else:
-            body = resp.json()["detail"]
-            assert body["release_status"] == expected_release
-            assert body["eligible_for_release"] is False
-
-            # Explicit inspection download works and marks headers clearly.
-            insp = client.get("/api/jobs/99/download?allow_unapproved=true")
-            assert insp.status_code == 200
-            assert insp.headers["X-SynthGen-Quality-Approved"] == "false"
-            assert insp.headers["X-SynthGen-Inspection-Download"] == "true"
-            assert insp.headers["X-SynthGen-Release-Status"] == expected_release
+        assert resp.status_code == 200
+        assert resp.headers["X-SynthGen-Release-Status"] == expected_release
+        assert resp.headers["X-SynthGen-Quality-Approved"] == expected_approved
+        assert resp.headers["X-SynthGen-Inspection-Download"] == "false"
     finally:
         app.dependency_overrides.clear()
 

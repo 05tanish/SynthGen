@@ -140,7 +140,7 @@ export default function JobTracker() {
   const isRunning = st === 'running' || st === 'pending';
   const releaseMeta = releaseStatusMeta(job.release_status, job.policy_configured);
   const isApproved = Boolean(job.eligible_for_release);
-  const isPolicyBlocked = isComplete && Boolean(job.policy_configured) && !isApproved;
+  const isPolicyBlocked = false;
 
   // Use progress_percent if available, otherwise calculate from steps
   let progressPercent = job.progress_percent || 0;
@@ -187,7 +187,7 @@ export default function JobTracker() {
               )}
               {isComplete && !isPolicyBlocked && (
                 <Button onClick={() => handleDownload(false)} variant={isApproved ? 'primary' : 'secondary'}>
-                  <Download size={16} className="mr-2" /> {isApproved ? 'Download Approved CSV' : 'Download CSV (Unapproved)'}
+                  <Download size={16} className="mr-2" /> Download CSV
                 </Button>
               )}
               {isPolicyBlocked && (
@@ -215,7 +215,7 @@ export default function JobTracker() {
 
           {isComplete && !isApproved && (
             <div style={{ padding: '0.85rem 1rem', backgroundColor: releaseMeta.bg, color: releaseMeta.color, borderRadius: 'var(--radius-md)', fontSize: '0.875rem' }}>
-              <strong>Release Gate — {releaseMeta.label}:</strong> {job.release_reason || 'This artifact has not been approved under an explicit quality policy.'}
+              <strong>Quality assessment — {releaseMeta.label}:</strong> {job.release_reason || 'Review the quality assessment before deciding whether this dataset fits your use.'}
             </div>
           )}
 

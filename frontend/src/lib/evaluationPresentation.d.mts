@@ -49,16 +49,6 @@ export function buildSimplifiedReport(report?: Record<string, any>): {
     task: string | null;
     note: string;
   };
-  benchmark: {
-    status: string;
-    rawStatus: string;
-    name: string;
-    metricName: string;
-    hasMetrics: boolean;
-    trtr: number | null;
-    tstr: number | null;
-    summary: string;
-  } | null;
   findings: string[];
   isPromptSeed: boolean;
 };

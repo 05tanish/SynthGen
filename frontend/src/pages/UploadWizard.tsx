@@ -1,31 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { UploadCloud, FileText, Sparkles, X, CheckCircle2, Loader2, Database, FolderOpen } from 'lucide-react';
+import { UploadCloud, FileText, Sparkles, X, CheckCircle2, Loader2, FolderOpen } from 'lucide-react';
 import axios from 'axios';
-import { API_BASE } from '../lib/api';
+import { API_BASE, fetchAllDatasets } from '../lib/api';
 import { Button } from '../components/ui/Button';
 import { Card, CardContent } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 
-type Mode = 'prompt' | 'dataset' | 'benchmark' | 'workspace';
-
-interface BenchmarkItem {
-  benchmark_id: string;
-  name: string;
-  source: string;
-  dataset_identifier: string;
-  original_url: string;
-  license: string;
-  citation: string;
-  version: string;
-  description: string;
-  target_column: string | null;
-  task_type: string | null;
-  expected_rows: number | null;
-  expected_columns: number | null;
-  cached: boolean;
-  evaluation_compatible: boolean;
-}
+type Mode = 'prompt' | 'dataset' | 'workspace';
 
 interface WorkspaceDataset {
   id: number;
@@ -55,10 +37,6 @@ const Generate: React.FC = () => {
   const [prompt, setPrompt] = useState(navState?.prompt || '');
   const [rows, setRows] = useState(500);
   const [format, setFormat] = useState('CSV');
-  const [evaluationTarget, setEvaluationTarget] = useState('');
-  const [evaluationTask, setEvaluationTask] = useState('');
-  const [evaluationMode, setEvaluationMode] = useState('strict_validation');
-  const [acceptancePolicy, setAcceptancePolicy] = useState('none');
   // User-uploaded reference provenance metadata
   const [datasetName, setDatasetName] = useState('');
   const [datasetDescription, setDatasetDescription] = useState('');
@@ -66,40 +44,26 @@ const Generate: React.FC = () => {
   const [provenanceDeclaration, setProvenanceDeclaration] = useState('unknown_provenance');
   const [datasetRole, setDatasetRole] = useState('reference');
   const [evaluationPermission, setEvaluationPermission] = useState(true);
-  // Public benchmark registry state
-  const [benchmarks, setBenchmarks] = useState<BenchmarkItem[]>([]);
-  const [selectedBenchmarkId, setSelectedBenchmarkId] = useState('');
-  const [benchmarkQuery, setBenchmarkQuery] = useState('');
   // Existing workspace datasets state
   const [workspaceDatasets, setWorkspaceDatasets] = useState<WorkspaceDataset[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<number | null>(null);
   const [workspaceQuery, setWorkspaceQuery] = useState('');
-  // Optional independent public benchmark evaluation inside prompt-only mode
-  const [promptBenchEnabled, setPromptBenchEnabled] = useState(false);
-  const [promptBenchId, setPromptBenchId] = useState('');
-  const [promptBenchTarget, setPromptBenchTarget] = useState('');
-  const [promptBenchMappingText, setPromptBenchMappingText] = useState('');
   const [genStatus, setGenStatus] = useState<GenerationStatus>('idle');
   const [error, setError] = useState('');
   const [jobId, setJobId] = useState<number | null>(null);
   const [jobStep, setJobStep] = useState<string>('');
 
-  // Load benchmark catalog & workspace datasets on demand
+  // Load workspace datasets on demand
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) return;
     const headers = { Authorization: `Bearer ${token}` };
-    if ((mode === 'benchmark' || (mode === 'prompt' && promptBenchEnabled)) && benchmarks.length === 0) {
-      axios.get(`${API_BASE}/api/datasets/benchmarks`, { headers })
-        .then((res) => setBenchmarks(res.data?.benchmarks || []))
-        .catch(() => setError('Unable to load public benchmark catalog.'));
-    }
     if (mode === 'workspace' && workspaceDatasets.length === 0) {
-      axios.get(`${API_BASE}/api/datasets/`, { headers })
-        .then((res) => setWorkspaceDatasets(res.data || []))
+      fetchAllDatasets(headers)
+        .then((datasets) => setWorkspaceDatasets(datasets))
         .catch(() => setError('Unable to load workspace datasets.'));
     }
-  }, [mode, promptBenchEnabled, benchmarks.length, workspaceDatasets.length]);
+  }, [mode, workspaceDatasets.length]);
 
   // Poll job status
   useEffect(() => {
@@ -167,7 +131,6 @@ const Generate: React.FC = () => {
     if (mode === 'dataset' && !file) { setError('Please upload a CSV file.'); return; }
     if (mode === 'dataset' && !evaluationPermission) { setError('Please confirm permission to use this dataset for evaluation.'); return; }
     if (mode === 'prompt' && !prompt.trim()) { setError('Please describe the dataset you want to generate.'); return; }
-    if (mode === 'benchmark' && !selectedBenchmarkId) { setError('Please select a public benchmark dataset.'); return; }
     if (mode === 'workspace' && !selectedWorkspaceId) { setError('Please select an existing workspace dataset.'); return; }
 
     setGenStatus('running');
@@ -195,62 +158,24 @@ const Generate: React.FC = () => {
         formData.append('dataset_role', datasetRole);
         formData.append('provenance_declaration', provenanceDeclaration);
         formData.append('evaluation_permission', String(evaluationPermission));
-        if (evaluationTarget.trim()) formData.append('evaluation_target', evaluationTarget.trim());
-        if (evaluationTask) formData.append('evaluation_task', evaluationTask);
-        formData.append('evaluation_mode', evaluationMode);
-        if (acceptancePolicy && acceptancePolicy !== 'none') formData.append('acceptance_policy', acceptancePolicy);
         const uploadRes = await axios.post(`${API_BASE}/api/datasets/upload`, formData, { headers });
         const datasetId = uploadRes.data.id;
         const genRes = await axios.post(`${API_BASE}/api/datasets/${datasetId}/generate`, null, { headers });
-        newJobId = genRes.data.job_id;
-      } else if (mode === 'benchmark') {
-        const importRes = await axios.post(
-          `${API_BASE}/api/datasets/benchmarks/${selectedBenchmarkId}/import`,
-          {
-            evaluation_mode: evaluationMode,
-            acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
-            validation_size: 0.1,
-            test_size: 0.2,
-            prompt: prompt.trim() || null,
-          },
-          { headers },
-        );
-        const genRes = await axios.post(`${API_BASE}/api/datasets/${importRes.data.id}/generate`, null, { headers });
         newJobId = genRes.data.job_id;
       } else if (mode === 'workspace') {
         const genRes = await axios.post(
           `${API_BASE}/api/datasets/${selectedWorkspaceId}/generate`,
           {
             prompt: prompt.trim() || null,
-            evaluation_target: evaluationTarget.trim() || null,
-            evaluation_task: evaluationTask || null,
-            evaluation_mode: evaluationMode,
-            acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
           },
           { headers },
         );
         newJobId = genRes.data.job_id;
       } else {
-        let parsedBenchMapping: Record<string, string> | null = null;
-        if (promptBenchEnabled && promptBenchMappingText.trim()) {
-          parsedBenchMapping = {};
-          for (const pair of promptBenchMappingText.split(',')) {
-            const [bCol, sCol] = pair.split('=').map((x) => x.trim());
-            if (bCol && sCol) parsedBenchMapping[bCol] = sCol;
-          }
-        }
         const genRes = await axios.post(`${API_BASE}/api/datasets/generate-from-prompt`, {
           prompt: prompt.trim(),
           row_count: rows,
           format,
-          evaluation_target: evaluationTarget.trim() || null,
-          evaluation_task: evaluationTask || null,
-          evaluation_mode: evaluationMode,
-          acceptance_policy: acceptancePolicy !== 'none' ? acceptancePolicy : null,
-          benchmark_evaluation_enabled: promptBenchEnabled && Boolean(promptBenchId),
-          benchmark_id: promptBenchEnabled ? (promptBenchId || null) : null,
-          benchmark_target_column: promptBenchEnabled ? (promptBenchTarget.trim() || null) : null,
-          benchmark_feature_mapping: parsedBenchMapping,
         }, { headers });
         newJobId = genRes.data.job_id;
       }
@@ -413,13 +338,6 @@ const Generate: React.FC = () => {
           desc="CSV, XLSX, JSON, or Parquet"
         />
         <ModeCard
-          active={mode === 'benchmark'}
-          onClick={() => setMode('benchmark')}
-          icon={<Database size={20} />}
-          title="Public benchmark"
-          desc="Curated UCI & OpenML datasets"
-        />
-        <ModeCard
           active={mode === 'workspace'}
           onClick={() => setMode('workspace')}
           icon={<FolderOpen size={20} />}
@@ -427,65 +345,6 @@ const Generate: React.FC = () => {
           desc="Reuse an existing dataset"
         />
       </div>
-
-      {/* Public benchmark registry selector */}
-      {mode === 'benchmark' && (
-        <Card>
-          <CardContent style={{ padding: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 500 }}>Curated public benchmark datasets</h3>
-            <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-              Verified public sources with documented licenses, citations, checksums, and strict 3-way split isolation. Optional for ordinary workflows.
-            </p>
-            <Input
-              label="Search benchmarks"
-              type="text"
-              value={benchmarkQuery}
-              onChange={(e) => setBenchmarkQuery(e.target.value)}
-              placeholder="Filter by name, provider (UCI, OpenML, World Bank), or task..."
-            />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', maxHeight: '320px', overflowY: 'auto' }}>
-              {benchmarks
-                .filter((b) => {
-                  const q = benchmarkQuery.trim().toLowerCase();
-                  if (!q) return true;
-                  return `${b.name} ${b.source} ${b.description} ${b.task_type || ''} ${b.license}`.toLowerCase().includes(q);
-                })
-                .map((b) => {
-                const active = selectedBenchmarkId === b.benchmark_id;
-                return (
-                  <div
-                    key={b.benchmark_id}
-                    onClick={() => {
-                      setSelectedBenchmarkId(b.benchmark_id);
-                      if (b.target_column) setEvaluationTarget(b.target_column);
-                      if (b.task_type) setEvaluationTask(b.task_type);
-                      setError('');
-                    }}
-                    style={{
-                      padding: '0.875rem',
-                      borderRadius: 'var(--radius-md)',
-                      cursor: 'pointer',
-                      border: `1px solid ${active ? 'var(--border-focus)' : 'var(--border-subtle)'}`,
-                      backgroundColor: active ? 'var(--surface-active)' : 'var(--bg-secondary)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
-                      <strong style={{ fontSize: '0.9rem' }}>{b.name}</strong>
-                      <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                        {b.source} • {b.license} {b.cached ? '• Cached' : ''}
-                      </span>
-                    </div>
-                    <p style={{ margin: '0.25rem 0', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>{b.description}</p>
-                    <p style={{ margin: 0, fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                      ID: {b.dataset_identifier} • ~{b.expected_rows ?? '—'} rows × {b.expected_columns ?? '—'} cols • Target: {b.target_column || '—'} ({b.task_type || '—'})
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       {/* Existing workspace dataset selector */}
       {mode === 'workspace' && (
@@ -588,69 +447,6 @@ const Generate: React.FC = () => {
                 ))}
               </div>
             </div>
-            {/* Optional Independent Public Benchmark Evaluation */}
-            <div style={{ paddingTop: '0.75rem', borderTop: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.85rem', fontWeight: 500, cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={promptBenchEnabled}
-                  onChange={(e) => setPromptBenchEnabled(e.target.checked)}
-                />
-                Independent Benchmark Evaluation (optional)
-              </label>
-              <p style={{ margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                Optionally evaluate the generated synthetic dataset against an independently sourced public benchmark from our registry. The benchmark is never used to generate the seed or train SDV; incompatible datasets return <code>NOT_EVALUATED</code>.
-              </p>
-              {promptBenchEnabled && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', padding: '0.75rem', borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-secondary)', border: '1px solid var(--border-subtle)' }}>
-                  <select
-                    className="input-control"
-                    value={promptBenchId}
-                    onChange={(e) => {
-                      const id = e.target.value;
-                      setPromptBenchId(id);
-                      const spec = benchmarks.find((b) => b.benchmark_id === id);
-                      setPromptBenchTarget(spec?.target_column || '');
-                    }}
-                  >
-                    <option value="">Select a public benchmark...</option>
-                    {benchmarks.filter((b) => b.evaluation_compatible !== false).map((b) => (
-                      <option key={b.benchmark_id} value={b.benchmark_id}>
-                        {b.name} — {b.source} ({b.task_type || 'no task'}, target: {b.target_column || 'none'})
-                      </option>
-                    ))}
-                  </select>
-                  {promptBenchId && (() => {
-                    const spec = benchmarks.find((b) => b.benchmark_id === promptBenchId);
-                    if (!spec) return null;
-                    return (
-                      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-                        <div><strong>{spec.name}</strong> ({spec.source}, v{spec.version}) — License: <strong>{spec.license}</strong></div>
-                        <div>{spec.description}</div>
-                        <div>Target: <code>{spec.target_column || 'none'}</code> • Task: <strong>{spec.task_type || 'unspecified'}</strong></div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>Citation: {spec.citation}</div>
-                      </div>
-                    );
-                  })()}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.5rem' }}>
-                    <Input
-                      label="Benchmark target column (confirm)"
-                      type="text"
-                      value={promptBenchTarget}
-                      onChange={(e) => setPromptBenchTarget(e.target.value)}
-                      placeholder="e.g. class or quality"
-                    />
-                    <Input
-                      label="Feature/target mapping (optional)"
-                      type="text"
-                      value={promptBenchMappingText}
-                      onChange={(e) => setPromptBenchMappingText(e.target.value)}
-                      placeholder="bench_col=synth_col, ..."
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
           </CardContent>
         </Card>
       )}
@@ -739,7 +535,6 @@ const Generate: React.FC = () => {
                         <option value="reference">Reference dataset</option>
                         <option value="training">Training dataset</option>
                         <option value="validation">Validation dataset</option>
-                        <option value="benchmark">Benchmark dataset</option>
                         <option value="unknown_provenance">Unknown provenance</option>
                       </select>
                     </div>
@@ -791,45 +586,9 @@ const Generate: React.FC = () => {
               </select>
             </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-            <Input
-              label="Evaluation target (optional)"
-              type="text"
-              value={evaluationTarget}
-              onChange={(e) => setEvaluationTarget(e.target.value)}
-              placeholder="e.g. churned"
-            />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-              <label className="input-label">Prediction task (optional)</label>
-              <select className="input-control" value={evaluationTask} onChange={(e) => setEvaluationTask(e.target.value)}>
-                <option value="">Not configured</option>
-                <option value="classification">Classification</option>
-                <option value="regression">Regression</option>
-              </select>
-            </div>
-          </div>
           <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.8125rem' }}>
-            ML utility is reported as unavailable until both fields identify a prediction task.
+            Quality checks run automatically after generation. Results explain any limits or issues found; no setup is needed.
           </p>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-              <label className="input-label">Evaluation mode</label>
-              <select className="input-control" value={evaluationMode} onChange={(e) => setEvaluationMode(e.target.value)}>
-                <option value="strict_validation">Strict validation (split before training)</option>
-                <option value="standard_reference">Standard reference comparison</option>
-              </select>
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-              <label className="input-label">Acceptance policy (optional)</label>
-              <select className="input-control" value={acceptancePolicy} onChange={(e) => setAcceptancePolicy(e.target.value)}>
-                <option value="none">No policy (report only)</option>
-                <option value="general">General</option>
-                <option value="schema_conformance">Schema conformance</option>
-                <option value="privacy_sensitive">Privacy sensitive</option>
-                <option value="ml_development">ML development</option>
-              </select>
-            </div>
-          </div>
         </CardContent>
       </Card>
 
@@ -840,15 +599,13 @@ const Generate: React.FC = () => {
           disabled={
             mode === 'dataset'
               ? !file || !evaluationPermission
-              : mode === 'benchmark'
-                ? !selectedBenchmarkId
-                : mode === 'workspace'
-                  ? !selectedWorkspaceId
-                  : !prompt.trim()
+              : mode === 'workspace'
+                ? !selectedWorkspaceId
+                : !prompt.trim()
           }
           style={{ minWidth: '160px', height: '44px' }}
         >
-          {mode === 'benchmark' ? 'Import & Generate' : `Generate ${rows.toLocaleString()} Rows`}
+          {`Generate ${rows.toLocaleString()} Rows`}
         </Button>
       </div>
     </div>

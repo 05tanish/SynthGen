@@ -1,4 +1,5 @@
 import json
+import inspect
 
 import pandas as pd
 import pytest
@@ -6,7 +7,7 @@ from pydantic import ValidationError
 
 from app.graph.nodes import evaluate_data_node
 from app.schemas.evaluation import EvaluationReport
-from app.api.routes.datasets import PromptGenerationRequest
+from app.api.routes.datasets import GenerateDatasetRequest, PromptGenerationRequest, infer_intended_task, upload_dataset
 
 
 def test_complete_pipeline_persists_component_results_without_an_aggregate_score(tmp_path):
@@ -52,7 +53,9 @@ def test_complete_pipeline_persists_component_results_without_an_aggregate_score
         "ml_utility",
         "robustness_constraints",
         "evidently_drift",
+        "independent_benchmark",
     }
+    assert report["benchmark_evaluation_details"]["status"] in {"COMPLETED", "NOT_EVALUATED"}
     assert report["schema_details"]["valid"] is True
     assert report["data_quality_details"]["status"] == "COMPLETED"
     assert report["robustness_details"]["status"] == "COMPLETED"
@@ -80,3 +83,23 @@ def test_generation_api_accepts_explicit_ml_task_and_rejects_unknown_task():
     assert request.evaluation_target == "churned"
     with pytest.raises(ValidationError, match="evaluation_task"):
         PromptGenerationRequest(prompt="make records", evaluation_task="guess")
+
+
+def test_new_generation_requests_default_to_system_automatic_assessment():
+    assert PromptGenerationRequest(prompt="make records").acceptance_policy == "automatic"
+    assert GenerateDatasetRequest().acceptance_policy == "automatic"
+    upload_param = inspect.signature(upload_dataset).parameters["acceptance_policy"].default
+    assert upload_param.default == "automatic"
+
+
+@pytest.mark.parametrize(
+    ("context", "expected"),
+    [
+        ("Generate data for machine learning model development", "ml_benchmark"),
+        ("Create privacy-safe sample records", "privacy_evaluation"),
+        ("Make edge-case stress test data", "robustness_test"),
+        ("Generate general customer records", "synthetic_generation"),
+    ],
+)
+def test_intended_use_is_inferred_only_from_clear_context(context, expected):
+    assert infer_intended_task(context) == expected

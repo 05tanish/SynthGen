@@ -7,7 +7,7 @@ import { Badge } from '../components/ui/Badge';
 import { Spinner } from '../components/ui/Spinner';
 import { useAuth } from '../context/AuthContext';
 import axios from 'axios';
-import { API_BASE } from '../lib/api';
+import { API_BASE, fetchAllDatasets } from '../lib/api';
 
 interface Dataset {
   id: number;
@@ -22,6 +22,7 @@ interface JobSummary {
   id: number;
   status: string;       // Backend returns uppercase: COMPLETED, FAILED, RUNNING, PENDING
   current_step: string;
+  created_at?: string;
 }
 
 /** Normalize backend uppercase enum → lowercase for safe comparisons */
@@ -54,8 +55,7 @@ const Dashboard: React.FC = () => {
         const headers = { Authorization: `Bearer ${token}` };
 
         // Fetch all datasets for stats calculation
-        const res = await axios.get(`${API_BASE}/api/datasets/`, { headers });
-        const data: Dataset[] = res.data || [];
+        const data: Dataset[] = await fetchAllDatasets(headers);
 
         // Show only 5 most recent on dashboard — avoids fetching N job statuses
         const recent = data.slice(0, 5);
@@ -74,9 +74,7 @@ const Dashboard: React.FC = () => {
         );
         setJobMap(jobs);
 
-        // Count completed across ALL datasets for stats (use the fetched job data)
-        // We can't know all job statuses without fetching them, so count from visible ones
-        // and separately track total rows from dataset list (no extra calls needed)
+        // Job status requests are limited to the recent rows shown on this page.
         const completedCount = Object.values(jobs).filter(
           j => normalizeStatus(j.status) === 'completed'
         ).length;
@@ -162,7 +160,7 @@ const Dashboard: React.FC = () => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1.5rem' }}>
             <StatCard icon={<Database size={20} color="var(--info-color)" />} label="Total Datasets" value={stats.totalDatasets.toString()} />
             <StatCard icon={<Zap size={20} color="var(--warning-color)" />} label="Rows Generated" value={formatNumber(stats.totalRows)} />
-            <StatCard icon={<Clock size={20} color="var(--success-color)" />} label="Completed Jobs" value={stats.completedJobs.toString()} />
+            <StatCard icon={<Clock size={20} color="var(--success-color)" />} label="Completed Recent Jobs" value={stats.completedJobs.toString()} />
             <StatCard icon={<TrendingUp size={20} color="var(--text-secondary)" />} label="Active Jobs" value={activeJobCount.toString()} />
           </div>
 
@@ -206,7 +204,7 @@ const Dashboard: React.FC = () => {
                             rows={dataset.row_count.toLocaleString()}
                             format={dataset.source_type === 'prompt' ? 'AI Prompt' : 'CSV Upload'}
                             status={statusLower as any}
-                            date={getRelativeTime(dataset.created_at)}
+                            date={getRelativeTime(job?.created_at || dataset.created_at)}
                             jobId={job?.id}
                             navigate={navigate}
                           />

@@ -21,7 +21,10 @@ from app.tools.schema_evaluator import evaluate_schema_fidelity
 from app.tools.data_quality_evaluator import evaluate_data_quality
 from app.tools.privacy_checker import evaluate_privacy_risk
 from app.tools.ml_utility_evaluator import evaluate_ml_utility
-from app.tools.benchmark_evaluator import evaluate_against_independent_benchmark
+from app.tools.benchmark_evaluator import (
+    evaluate_against_independent_benchmark,
+    find_and_evaluate_internal_benchmark,
+)
 from app.tools.robustness_evaluator import evaluate_robustness_constraints
 from app.tools.evidently_evaluator import evaluate_with_evidently
 from app.tools.provenance import (
@@ -32,6 +35,7 @@ from app.tools.provenance import (
     validate_comparison_identity,
 )
 from app.tools.acceptance_policy import (
+    automatic_policy_for_context,
     determine_release_status,
     evaluate_acceptance_policy,
     iteration_objective_key,
@@ -1058,8 +1062,10 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         internal_only=True,
     )
 
-    # Optional independent public benchmark evaluation — runs STRICTLY AFTER generation
+    # Internal-only independent public benchmark evaluation — runs STRICTLY AFTER generation
     # and seed evaluation, never touching SDV training, planning, or optimization!
+    # Results are stored in evaluation_report_json for internal auditing only and stripped
+    # from customer-facing API responses.
     bench_cfg = evaluation_config.get("independent_benchmark") or {}
     if isinstance(bench_cfg, dict) and bench_cfg.get("enabled") and bench_cfg.get("benchmark_id"):
         benchmark_result = evaluate_component(
@@ -1077,9 +1083,22 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
                 temporal_column=bench_cfg.get("temporal_column"),
                 evaluation_run_id=evaluation_run_id,
             ),
+            internal_only=True,
         )
     else:
-        benchmark_result = {}
+        benchmark_result = evaluate_component(
+            "independent_benchmark",
+            lambda: find_and_evaluate_internal_benchmark(
+                synth_df,
+                expected_task_type=evaluation_config.get("task_type"),
+                expected_target_name=evaluation_config.get("target_column"),
+                random_seed=int(evaluation_config.get("random_seed", 42)),
+                test_size=float(evaluation_config.get("test_size", 0.2)),
+                match_training_size=bool(evaluation_config.get("match_training_size", True)),
+                evaluation_run_id=evaluation_run_id,
+            ),
+            internal_only=True,
+        )
     state.pop("evaluation_component", None)
 
     component_statuses = {
@@ -1115,13 +1134,19 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
                 component_errors.append(error)
 
     # Evaluate explicit, configurable acceptance policy (never an opaque score!).
-    policy_config = evaluation_config.get("acceptance_policy")
+    policy_config = automatic_policy_for_context(
+        evaluation_config.get("acceptance_policy"),
+        intended_task=state.get("intended_task") or evaluation_config.get("intended_task"),
+        target_column=evaluation_config.get("target_column"),
+        task_type=evaluation_config.get("task_type"),
+    )
     prior_prov_origin = (state.get("provenance_metadata") or {}).get("origin")
     prior_ref_src = (state.get("provenance_metadata") or {}).get("reference_source")
     acceptance_decision = evaluate_acceptance_policy(
         evaluation_status=evaluation_status,
         evaluation_mode=evaluation_mode,
         schema_details=schema_result,
+        data_quality_details=data_quality_result,
         statistical_details=stat_result,
         privacy_details=priv_result,
         ml_utility_details=ml_result,

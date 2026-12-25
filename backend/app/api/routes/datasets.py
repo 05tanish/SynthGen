@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, UploadFile, File, HTTPException, Form
+from fastapi import APIRouter, Depends, Header, UploadFile, File, HTTPException, Form
 from fastapi.concurrency import run_in_threadpool
 from typing import Optional, List
 from sqlalchemy.orm import Session
@@ -12,7 +12,9 @@ from app.tools.dataset_profiler import profile_dataset
 from app.tools.relationship_analyzer import analyze_relationships
 from app.core.config import settings
 from app.core import storage as cloud_storage
+import hmac
 import os
+import re
 import uuid
 import tempfile
 from app.agents.seed_generator_agent import SeedGeneratorAgent
@@ -23,6 +25,18 @@ from app.core.logging import logger
 router = APIRouter()
 
 
+def infer_intended_task(context: Optional[str]) -> str:
+    """Infer only clear use cases that change which existing evaluators apply."""
+    text = (context or "").lower()
+    if re.search(r"\b(privacy|anonymi[sz]|de[- ]?identif)\b", text):
+        return "privacy_evaluation"
+    if re.search(r"\b(robustness|stress test|edge[- ]case test)\b", text):
+        return "robustness_test"
+    if re.search(r"\b(machine learning|\bml\b|predict(?:ion)?|train(?:ing)? a model|classification|regression|forecast(?:ing)?)\b", text):
+        return "ml_benchmark"
+    return "synthetic_generation"
+
+
 from datetime import datetime, timezone
 from app.tools.provenance import build_provenance_metadata, compute_bytes_sha256
 from app.tools.benchmark_registry import (
@@ -31,6 +45,47 @@ from app.tools.benchmark_registry import (
     list_benchmarks,
 )
 from app.schemas.evaluation import DatasetRole
+
+
+def _has_valid_admin_token(x_admin_token: Optional[str]) -> bool:
+    configured = settings.ADMIN_HEALTH_TOKEN
+    if not configured or not x_admin_token:
+        return False
+    return hmac.compare_digest(x_admin_token, configured)
+
+
+def _require_internal_admin(x_admin_token: Optional[str]) -> None:
+    """Fail closed: internal benchmark endpoints require configured ADMIN_HEALTH_TOKEN."""
+    if not _has_valid_admin_token(x_admin_token):
+        raise HTTPException(status_code=403, detail="Internal access token required.")
+
+
+def _sanitize_public_dataset_response(dataset: Dataset) -> DatasetResponse:
+    """Strip internal benchmark configuration and provenance before returning to ordinary users."""
+    resp = DatasetResponse.model_validate(dataset)
+    if isinstance(resp.schema_json, dict):
+        schema_copy = dict(resp.schema_json)
+        if isinstance(schema_copy.get("evaluation_config"), dict):
+            eval_cfg = dict(schema_copy["evaluation_config"])
+            eval_cfg.pop("independent_benchmark", None)
+            schema_copy["evaluation_config"] = eval_cfg
+        if isinstance(schema_copy.get("provenance"), dict):
+            prov = dict(schema_copy["provenance"])
+            is_internal_bench = prov.get("origin") == "public_benchmark_registry"
+            for key in list(prov.keys()):
+                if key.startswith("benchmark_"):
+                    prov.pop(key, None)
+            if is_internal_bench:
+                for key in ("license", "citation", "download_timestamp", "authenticity_status"):
+                    prov.pop(key, None)
+                prov["origin"] = "internal_evaluation"
+                if prov.get("dataset_role") == "benchmark":
+                    prov["dataset_role"] = "reference"
+                if prov.get("provenance_declaration") == "public_benchmark_registry":
+                    prov["provenance_declaration"] = "internal_evaluation"
+            schema_copy["provenance"] = prov
+        resp = resp.model_copy(update={"schema_json": schema_copy})
+    return resp
 
 
 def _build_intelligence_snapshot(
@@ -77,7 +132,7 @@ async def upload_dataset(
     evaluation_target: Optional[str] = Form(None, max_length=255),
     evaluation_task: Optional[str] = Form(None),
     evaluation_mode: Optional[str] = Form(None),
-    acceptance_policy: Optional[str] = Form(None),
+    acceptance_policy: Optional[str] = Form("automatic"),
     provenance_declaration: Optional[str] = Form(None, max_length=255),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
@@ -188,7 +243,7 @@ async def upload_dataset(
             provenance_declaration=(provenance_declaration.strip() if provenance_declaration else "unknown_provenance"),
             upload_timestamp=datetime.now(timezone.utc).isoformat(),
             reference_sha256=reference_sha256,
-            evaluation_mode=evaluation_mode or "standard_reference",
+            evaluation_mode=evaluation_mode or "strict_validation",
             extra_fields={
                 "dataset_name": display_name,
                 "dataset_description": description.strip() if description and description.strip() else None,
@@ -197,10 +252,11 @@ async def upload_dataset(
                 "authenticity_status": "user_declared_unverified",
             },
         )
+        intended_task = infer_intended_task(f"{dataset_purpose or ''} {prompt or ''}")
         intelligence_snapshot = await run_in_threadpool(
             _build_intelligence_snapshot,
             loaded_data.dataframe,
-            intended_task="synthetic_generation",
+            intended_task=intended_task,
             target_column=evaluation_target.strip() if evaluation_target else None,
             task_type=evaluation_task,
             provenance=provenance_meta,
@@ -216,8 +272,9 @@ async def upload_dataset(
                 "evaluation_config": {
                     "target_column": evaluation_target.strip() if evaluation_target else None,
                     "task_type": evaluation_task,
-                    "evaluation_mode": evaluation_mode or "standard_reference",
-                    "acceptance_policy": acceptance_policy.strip() if acceptance_policy else None,
+                    "intended_task": intended_task,
+                    "evaluation_mode": evaluation_mode or "strict_validation",
+                    "acceptance_policy": acceptance_policy.strip() if acceptance_policy else "automatic",
                 },
                 "provenance": provenance_meta,
                 "dataset_intelligence": intelligence_snapshot,
@@ -256,7 +313,7 @@ class PromptGenerationRequest(BaseModel):
     evaluation_target: Optional[str] = Field(default=None, max_length=255)
     evaluation_task: Optional[str] = None
     evaluation_mode: Optional[str] = None
-    acceptance_policy: Optional[str] = None
+    acceptance_policy: Optional[str] = "automatic"
     provenance_declaration: Optional[str] = Field(default=None, max_length=255)
     benchmark_evaluation_enabled: bool = False
     benchmark_id: Optional[str] = Field(default=None, max_length=64)
@@ -287,6 +344,7 @@ class PromptGenerationRequest(BaseModel):
 @router.post("/generate-from-prompt")
 async def generate_from_prompt(
     request: PromptGenerationRequest,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -300,9 +358,15 @@ async def generate_from_prompt(
                 detail="Row count exceeds maximum limit of 30,000 rows"
             )
         
-        # Validate optional independent benchmark config upfront (fast catalog lookup only;
-        # benchmark data is NEVER used for seed creation, planning, or SDV fitting).
+        # Independent benchmark selection/configuration is internal-only.
+        # Ordinary callers cannot specify or probe benchmark IDs/mappings.
         independent_benchmark_cfg = None
+        if request.benchmark_evaluation_enabled or request.benchmark_id:
+            if not _has_valid_admin_token(x_admin_token):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Benchmark selection is restricted to internal evaluation.",
+                )
         if request.benchmark_evaluation_enabled:
             if not request.benchmark_id:
                 raise HTTPException(
@@ -443,6 +507,7 @@ async def generate_from_prompt(
             resolved_task = request.evaluation_task or (
                 seed_meta.get("detected_task_type") if not request.evaluation_target else None
             )
+            intended_task = infer_intended_task(request.prompt)
             provenance_meta = build_provenance_metadata(
                 frame=loaded_data.dataframe,
                 dataset_role="reference",
@@ -466,7 +531,7 @@ async def generate_from_prompt(
             intelligence_snapshot = await run_in_threadpool(
                 _build_intelligence_snapshot,
                 loaded_data.dataframe,
-                intended_task="synthetic_generation",
+                intended_task=intended_task,
                 target_column=resolved_target,
                 task_type=resolved_task,
                 provenance=provenance_meta,
@@ -482,11 +547,12 @@ async def generate_from_prompt(
                     "evaluation_config": {
                         "target_column": resolved_target,
                         "task_type": resolved_task,
+                        "intended_task": intended_task,
                         "target_source": "user_configured" if request.evaluation_target else ("llm_spec" if resolved_target else None),
                         "evaluation_mode": resolved_prompt_mode,
                         "requested_evaluation_mode": requested_eval_mode,
                         "evaluation_protocol": "strict_pre_split",
-                        "acceptance_policy": request.acceptance_policy,
+                        "acceptance_policy": request.acceptance_policy or "automatic",
                         "match_training_size": True,
                         "independent_benchmark": independent_benchmark_cfg,
                     },
@@ -549,7 +615,7 @@ async def generate_from_prompt(
 
 class BenchmarkImportRequest(BaseModel):
     evaluation_mode: Optional[str] = "strict_validation"
-    acceptance_policy: Optional[str] = None
+    acceptance_policy: Optional[str] = "automatic"
     validation_size: float = Field(default=0.1, ge=0.0, lt=0.4)
     test_size: float = Field(default=0.2, gt=0.05, lt=0.5)
     prompt: Optional[str] = Field(default=None, max_length=2000)
@@ -567,7 +633,7 @@ class GenerateDatasetRequest(BaseModel):
     evaluation_target: Optional[str] = Field(default=None, max_length=255)
     evaluation_task: Optional[str] = None
     evaluation_mode: Optional[str] = None
-    acceptance_policy: Optional[str] = None
+    acceptance_policy: Optional[str] = "automatic"
     intended_task: Optional[str] = None
     requested_generator: Optional[str] = None
     preparation_config: Optional[dict] = None
@@ -596,8 +662,11 @@ class GenerateDatasetRequest(BaseModel):
 
 
 @router.get("/benchmarks")
-def get_benchmark_catalog(current_user: User = Depends(get_current_user)):
-    """List curated public benchmark datasets with licenses, citations, and compatibility."""
+def get_benchmark_catalog(
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
+):
+    """Internal-only catalog of registered public benchmark datasets."""
+    _require_internal_admin(x_admin_token)
     return {"benchmarks": list_benchmarks()}
 
 
@@ -605,10 +674,12 @@ def get_benchmark_catalog(current_user: User = Depends(get_current_user)):
 async def import_benchmark_dataset(
     benchmark_id: str,
     request: Optional[BenchmarkImportRequest] = None,
+    x_admin_token: Optional[str] = Header(default=None, alias="X-Admin-Token"),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Acquire, checksum-verify, cache, and register a public benchmark dataset in the workspace."""
+    """Internal-only: acquire, checksum-verify, cache, and register a benchmark dataset."""
+    _require_internal_admin(x_admin_token)
     req = request or BenchmarkImportRequest()
     try:
         df, csv_bytes, bench_meta = await run_in_threadpool(
@@ -680,7 +751,7 @@ async def import_benchmark_dataset(
                 "target_column": bench_meta["target_column"],
                 "task_type": bench_meta["task_type"],
                 "evaluation_mode": req.evaluation_mode or "strict_validation",
-                "acceptance_policy": req.acceptance_policy,
+                "acceptance_policy": req.acceptance_policy or "automatic",
                 "validation_size": req.validation_size,
                 "test_size": req.test_size,
             },
@@ -715,13 +786,31 @@ async def get_datasets(skip: int = 0, limit: int = 100, db: Session = Depends(ge
             return cached_list
 
         logger.info(f"Fetching datasets for user {current_user.id}")
-        datasets = db.query(Dataset).filter(Dataset.user_id == current_user.id).order_by(Dataset.created_at.desc()).offset(skip).limit(limit).all()
+        from sqlalchemy import func
+        latest_job_sq = (
+            db.query(Job.dataset_id, func.max(Job.created_at).label("latest_job_at"))
+            .filter(Job.user_id == current_user.id)
+            .group_by(Job.dataset_id)
+            .subquery()
+        )
+        datasets = (
+            db.query(Dataset)
+            .outerjoin(latest_job_sq, Dataset.id == latest_job_sq.dataset_id)
+            .filter(Dataset.user_id == current_user.id)
+            .order_by(
+                func.coalesce(latest_job_sq.c.latest_job_at, Dataset.created_at).desc(),
+                Dataset.id.desc(),
+            )
+            .offset(skip)
+            .limit(limit)
+            .all()
+        )
         logger.info(f"Found {len(datasets)} datasets for user {current_user.id}")
         
         result = []
         for dataset in datasets:
             try:
-                result.append(DatasetResponse.model_validate(dataset))
+                result.append(_sanitize_public_dataset_response(dataset))
             except Exception as e:
                 logger.error(f"Failed to serialize dataset {dataset.id}: {e}")
                 continue
@@ -747,7 +836,7 @@ def get_dataset(dataset_id: int, db: Session = Depends(get_db), current_user: Us
     dataset = db.query(Dataset).filter(Dataset.id == dataset_id, Dataset.user_id == current_user.id).first()
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
-    return dataset
+    return _sanitize_public_dataset_response(dataset)
 
 
 class PrepareDatasetRequest(BaseModel):
@@ -825,7 +914,7 @@ def get_dataset_intelligence(
     return {
         "dataset_id": dataset.id,
         "dataset_name": dataset.name,
-        "provenance": prov,
+        "provenance": _sanitize_public_dataset_response(dataset).schema_json.get("provenance", {}) if isinstance(dataset.schema_json, dict) else {},
         "profile": intelligence,
         "qualification": qualification,
         "generator_compatibility": compatibility,
@@ -1014,7 +1103,7 @@ def generate_synthetic_data(
             if request.evaluation_mode is not None:
                 eval_cfg["evaluation_mode"] = request.evaluation_mode
             if request.acceptance_policy is not None:
-                eval_cfg["acceptance_policy"] = request.acceptance_policy
+                eval_cfg["acceptance_policy"] = request.acceptance_policy or "automatic"
             if request.intended_task is not None:
                 eval_cfg["intended_task"] = request.intended_task
             if request.requested_generator is not None:
@@ -1027,6 +1116,14 @@ def generate_synthetic_data(
                 dataset.prompt = request.prompt.strip()[:2000]
             db.commit()
             db.refresh(dataset)
+
+        if not eval_cfg.get("acceptance_policy"):
+            # New runs on legacy workspace datasets use the system-owned
+            # baseline. Historical job reports and their decisions remain unchanged.
+            eval_cfg["acceptance_policy"] = "automatic"
+            schema_data["evaluation_config"] = eval_cfg
+            dataset.schema_json = schema_data
+            db.commit()
 
         # Gate generation on recorded dataset qualification when UNSUITABLE
         recorded_qual = ((schema_data.get("dataset_intelligence") or {}).get("qualification") or {})
@@ -1057,6 +1154,7 @@ def generate_synthetic_data(
 
         from app.cache.cache_service import CacheService
         from app.cache.job_queue import enqueue_job
+        CacheService.invalidate_user_datasets(current_user.id)
         CacheService.invalidate_job_status(job.id, dataset_id=dataset.id)
         enqueue_job(job.id)
         

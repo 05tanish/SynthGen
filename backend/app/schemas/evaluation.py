@@ -90,7 +90,7 @@ class AcceptancePolicy(BaseModel):
 
     model_config = ConfigDict(extra="allow")
 
-    profile: str = "none"  # none | general | schema_conformance | privacy_sensitive | ml_development | custom
+    profile: str = "none"  # none | automatic (system-owned) | general | schema_conformance | privacy_sensitive | ml_development | custom
     require_schema_valid: bool = True
     require_no_missing_columns: bool = True
     require_no_incompatible_types: bool = True

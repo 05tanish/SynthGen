@@ -37,7 +37,7 @@ export function evidenceCategoryLabel(category) {
     case 'C_STANDARD_REFERENCE':
       return 'C · Standard reference (no isolated holdout)';
     case 'D_INDEPENDENT_BENCHMARK':
-      return 'D · Independent benchmark (strict holdout)';
+      return 'D · Independent evaluation (strict holdout)';
     default:
       return category || 'Unspecified';
   }
@@ -55,7 +55,7 @@ export function releaseStatusMeta(releaseStatus, policyConfigured = null) {
       };
     case 'BLOCKED_REJECTED':
       return {
-        label: 'Blocked (rejected by policy)',
+        label: 'Not approved',
         color: 'var(--error-color)',
         bg: 'rgba(239, 68, 68, 0.1)',
         canAutoDownload: false,
@@ -63,7 +63,7 @@ export function releaseStatusMeta(releaseStatus, policyConfigured = null) {
       };
     case 'BLOCKED_UNDETERMINED':
       return {
-        label: 'Blocked (undetermined / incomplete)',
+        label: 'Evaluation incomplete',
         color: 'var(--warning-color)',
         bg: 'rgba(245, 158, 11, 0.1)',
         canAutoDownload: false,
@@ -71,7 +71,7 @@ export function releaseStatusMeta(releaseStatus, policyConfigured = null) {
       };
     case 'UNAPPROVED_NO_POLICY':
       return {
-        label: 'Unapproved (no policy configured)',
+        label: 'Not assessed',
         color: 'var(--warning-color)',
         bg: 'rgba(245, 158, 11, 0.1)',
         canAutoDownload: policyConfigured !== true,
@@ -79,7 +79,7 @@ export function releaseStatusMeta(releaseStatus, policyConfigured = null) {
       };
     case 'NOT_EVALUATED':
       return {
-        label: 'Not evaluated',
+        label: policyConfigured === false ? 'Not assessed' : 'Evaluation incomplete',
         color: 'var(--warning-color)',
         bg: 'rgba(245, 158, 11, 0.1)',
         canAutoDownload: policyConfigured !== true,
@@ -268,8 +268,7 @@ function simpleStatus(status, { hasIssue = false, hasWarning = false } = {}) {
   if (s === 'INCOMPLETE' || s === 'NOT_EVALUATED' || s === 'SKIPPED' || s === 'UNKNOWN' || !s) {
     return 'Not evaluated';
   }
-  if (hasIssue) return 'Failed';
-  if (hasWarning) return 'Warning';
+  if (hasIssue || hasWarning) return 'Needs attention';
   if (s === 'COMPLETED') return 'Passed';
   return 'Not evaluated';
 }
@@ -283,7 +282,9 @@ export function simpleStatusColor(label) {
     case 'Not approved':
       return 'var(--error-color)';
     case 'Warning':
+    case 'Needs attention':
     case 'Pending / Undetermined':
+    case 'Evaluation incomplete':
       return 'var(--warning-color)';
     default:
       return 'var(--text-muted)';
@@ -293,15 +294,43 @@ export function simpleStatusColor(label) {
 function formatOverallStatusLabel(status) {
   switch (String(status || '').toUpperCase()) {
     case 'COMPLETED':
-      return 'Completed';
+      return 'Evaluation complete';
     case 'INCOMPLETE':
-      return 'Incomplete';
+      return 'Evaluation incomplete';
     case 'FAILED':
-      return 'Failed';
+      return 'Evaluation incomplete';
     case 'SKIPPED':
       return 'Skipped';
     default:
-      return 'Unavailable';
+      return 'Not assessed';
+  }
+}
+
+function plainFailedRequirement(checks = []) {
+  const failed = checks.find((check) => check?.status === 'FAIL');
+  switch (failed?.criterion) {
+    case 'schema_valid':
+    case 'no_missing_columns':
+    case 'no_incompatible_types':
+      return 'Some generated columns do not match the reference structure. Review column names and data types.';
+    case 'valid_generated_values':
+      return 'Some generated numeric values are invalid. Review those values before using the dataset.';
+    case 'no_exact_row_copies':
+    case 'max_exact_match_rate':
+      return 'Some generated rows exactly match reference rows. Review this potential exposure risk.';
+    case 'detected_constraints':
+    case 'max_constraint_violation_rate':
+      return 'Some generated records do not meet detected data constraints. Review those records.';
+    case 'max_tvd_per_column':
+      return 'A required distribution similarity check did not pass. Review the affected columns for your intended use.';
+    case 'max_trtr_tstr_f1_drop':
+    case 'max_trtr_tstr_r2_drop':
+      return 'The predictive usefulness check did not meet its configured requirement.';
+    case 'strict_validation_holdout':
+    case 'require_strict_validation':
+      return 'The required separated validation data could not be established, so predictive usefulness was not confirmed.';
+    default:
+      return 'One or more required quality checks did not pass. Review the quality summary.';
   }
 }
 
@@ -315,7 +344,6 @@ export function buildSimplifiedReport(report = {}) {
   const stat = r.statistical_details || {};
   const privacy = r.privacy_details || {};
   const ml = r.ml_utility_details || {};
-  const bench = r.benchmark_evaluation_details || {};
   const rob = r.robustness_details || {};
   const isPromptSeed =
     r.evaluation_mode === 'prompt_seed'
@@ -332,21 +360,23 @@ export function buildSimplifiedReport(report = {}) {
   // Release status (simple 3-state label + single sentence)
   const rel = String(r.release_status || '').toUpperCase();
   const acc = String(r.acceptance_status || '').toUpperCase();
-  let releaseLabel = 'Pending / Undetermined';
-  let releaseSentence = 'No acceptance policy is configured. This dataset is available for inspection but has not been quality-approved.';
-  if (rel === 'APPROVED_FOR_RELEASE' || (overallStatus === 'COMPLETED' && acc === 'ACCEPTED')) {
+  let releaseLabel = 'Not assessed';
+  let releaseSentence = 'The dataset is ready, but it has not been checked against a configured set of quality requirements.';
+  if (overallStatus === 'FAILED' || overallStatus === 'INCOMPLETE') {
+    releaseLabel = 'Evaluation incomplete';
+    releaseSentence = 'One or more required quality checks could not finish, so SynthGen cannot determine whether the dataset meets its quality requirements.';
+  } else if (acceptanceDecision.policy_configured === false || rel === 'UNAPPROVED_NO_POLICY') {
+    releaseLabel = 'Not assessed';
+    releaseSentence = 'The dataset is ready, but it has not been checked against a configured set of quality requirements.';
+  } else if (rel === 'APPROVED_FOR_RELEASE' || (acc === 'ACCEPTED' && acceptanceDecision.policy_configured === true)) {
     releaseLabel = 'Approved';
-    releaseSentence = 'All configured quality checks passed and this dataset is approved for use.';
-  } else if (rel === 'BLOCKED_REJECTED' || acc === 'REJECTED') {
+    releaseSentence = 'All required checks in this assessment passed. This result does not guarantee suitability for every use.';
+  } else if (rel === 'BLOCKED_REJECTED' || (acc === 'REJECTED' && acceptanceDecision.policy_configured === true)) {
     releaseLabel = 'Not approved';
-    releaseSentence = (acceptanceDecision.reasons && acceptanceDecision.reasons[0])
-      || 'One or more required quality policy checks failed.';
-  } else if (overallStatus === 'FAILED') {
-    releaseLabel = 'Not approved';
-    releaseSentence = 'Evaluation could not complete, so this dataset has not been approved.';
+    releaseSentence = plainFailedRequirement(acceptanceDecision.checks);
   } else if (acceptanceDecision.policy_configured) {
-    releaseLabel = 'Pending / Undetermined';
-    releaseSentence = 'Some required checks were not completed, so quality approval could not be confirmed.';
+    releaseLabel = 'Evaluation incomplete';
+    releaseSentence = 'Some required checks could not finish, so SynthGen cannot determine whether the dataset meets its quality requirements.';
   }
 
   // 1. Schema validation
@@ -379,10 +409,10 @@ export function buildSimplifiedReport(report = {}) {
   const relCompleted = rels.filter((x) => x && x.status === 'COMPLETED');
   const relFailed = rels.some((x) => x && x.status === 'FAILED');
   const relIncomplete = rels.some((x) => x && x.status !== 'COMPLETED');
-  const relStatus = !rels.length || !relCompleted.length
-    ? (relFailed ? 'Failed' : 'Not evaluated')
-    : relCompleted.some((x) => (x.absolute_difference ?? 0) > 0.25) || relIncomplete
-      ? 'Warning'
+  const relStatus = relFailed
+    ? 'Failed'
+    : relIncomplete || !relCompleted.length
+      ? 'Not evaluated'
       : 'Passed';
 
   // 5. Privacy checks
@@ -408,20 +438,14 @@ export function buildSimplifiedReport(report = {}) {
   const tstrVal = mlCompleted ? ml.metrics.TSTR?.[mlMetricKey] : null;
   const mlNoTarget = !ml.target_column || ml.reason_code === 'target_column_missing';
   let mlStatus = 'Not evaluated';
-  let mlSummary = 'ML Utility not evaluated. Select a target column to measure predictive utility.';
+  let mlSummary = 'ML usefulness was not evaluated because no reliable prediction target was available.';
   if (ml.status === 'FAILED') {
     mlStatus = 'Failed';
     mlSummary = ml.reason || 'ML Utility evaluation failed.';
   } else if (mlCompleted && typeof trtrVal === 'number' && typeof tstrVal === 'number') {
     const drop = trtrVal - tstrVal;
-    mlStatus = drop > 0.2 ? 'Warning' : 'Passed';
-    mlSummary = `Synthetic data ${
-      drop <= 0.1
-        ? 'closely preserved the target’s predictive pattern.'
-        : drop <= 0.2
-          ? 'preserved most predictive signal with a moderate gap.'
-          : 'showed a noticeable predictive drop compared to the reference baseline.'
-    }`;
+    mlStatus = 'Passed';
+    mlSummary = 'The available prediction check completed. Compare results in advanced details before using this data to train a model.';
   } else if (!mlNoTarget && (ml.reason || ml.errors?.[0]?.message)) {
     mlStatus = 'Not evaluated';
     mlSummary = ml.reason || ml.errors[0].message;
@@ -448,7 +472,7 @@ export function buildSimplifiedReport(report = {}) {
   if (mlStatus === 'Not evaluated') {
     addFinding(
       mlNoTarget
-        ? 'ML Utility was not evaluated because no target column was selected.'
+        ? 'ML usefulness was not evaluated because no reliable prediction target was available.'
         : mlSummary,
     );
   } else if (mlStatus === 'Failed') {
@@ -456,11 +480,23 @@ export function buildSimplifiedReport(report = {}) {
   } else if (mlStatus === 'Warning') {
     addFinding('ML Utility showed a noticeable gap between synthetic and reference baselines.');
   }
-  if (schemaStatus === 'Failed') {
-    addFinding('Schema validation found missing or incompatible columns.');
+  if (schemaStatus === 'Needs attention') {
+    addFinding('Some generated columns do not match the reference structure. Review the column names and data types before using this dataset.');
+  }
+  if (schemaStatus === 'Not evaluated') {
+    addFinding('The structure check could not finish, so column compatibility was not confirmed.');
+  }
+  if (dqStatus === 'Needs attention') {
+    addFinding('The data quality check found issues in generated values. Review missing or invalid values before using this dataset.');
+  }
+  if (dqStatus === 'Not evaluated') {
+    addFinding('The data quality check could not finish.');
+  }
+  if (statStatus === 'Needs attention') {
+    addFinding('Some generated values differ from the reference data. Review the affected columns for your intended use.');
   }
   if (failedConstraints > 0) {
-    addFinding(`Some generated records violate configured constraints (${failedConstraints} check${failedConstraints === 1 ? '' : 's'}).`);
+    addFinding('Some generated records do not meet detected data constraints. Review the affected records before using this dataset.');
   }
   if (privacyRiskDetected) {
     addFinding('Privacy checks identified potential similarity risks with reference records.');
@@ -473,8 +509,14 @@ export function buildSimplifiedReport(report = {}) {
   if (Array.isArray(r.prompt_schema_conflicts) && r.prompt_schema_conflicts.length > 0) {
     addFinding('Your prompt referenced columns not present in the uploaded dataset.');
   }
-  if (Object.keys(bench).length > 0 && bench.status === 'NOT_EVALUATED') {
-    addFinding(`Independent benchmark not evaluated: ${bench.reason || 'dataset incompatible.'}`);
+  if (overallStatus === 'INCOMPLETE' || overallStatus === 'FAILED') {
+    addFinding('Some quality checks could not finish. Review the checks marked Not evaluated before relying on this assessment.');
+  }
+  if (statStatus === 'Not evaluated') {
+    addFinding('Statistical similarity could not be assessed for this dataset.');
+  }
+  if (privacyStatus === 'Not evaluated') {
+    addFinding('Privacy indicators could not be assessed for this dataset.');
   }
 
   return {
@@ -490,14 +532,19 @@ export function buildSimplifiedReport(report = {}) {
       sentence: releaseSentence,
     },
     summaryRows: [
-      { key: 'schema', label: 'Schema validation', status: schemaStatus },
+      { key: 'schema', label: 'Structure', status: schemaStatus },
       { key: 'data_quality', label: 'Data quality', status: dqStatus },
-      { key: 'statistical', label: 'Statistical fidelity', status: statStatus },
-      { key: 'relationships', label: 'Relationship fidelity', status: relStatus },
-      { key: 'privacy', label: 'Privacy checks', status: privacyStatus },
-      { key: 'ml_utility', label: 'ML Utility', status: mlStatus },
-      { key: 'constraints', label: 'Constraint validation', status: robStatus },
-    ],
+      { key: 'statistical', label: 'Statistical similarity', status: statStatus },
+      { key: 'relationships', label: 'Relationships', status: relStatus },
+      { key: 'privacy', label: 'Privacy indicators', status: privacyStatus },
+      { key: 'ml_utility', label: 'ML usefulness', status: mlStatus },
+      { key: 'constraints', label: 'Constraints', status: robStatus },
+    ].filter((row) => {
+      if (row.key === 'relationships') return rels.length > 0;
+      if (row.key === 'ml_utility') return !mlNoTarget || ml.status === 'FAILED';
+      if (row.key === 'constraints') return constraintsChecked !== null && constraintsChecked > 0;
+      return true;
+    }),
     privacy: {
       status: privacyStatus,
       summary: privacySummary,
@@ -517,24 +564,6 @@ export function buildSimplifiedReport(report = {}) {
         ? 'Seed-based evaluation only — measures pattern preservation against an LLM-generated seed, not real-world validation.'
         : 'Compares a model trained on synthetic data against one trained on reference data using the same holdout rows.',
     },
-    benchmark: Object.keys(bench).length > 0
-      ? {
-          status: simpleStatus(bench.status),
-          rawStatus: bench.status,
-          name: bench.benchmark_provenance?.dataset_name || bench.benchmark_provenance?.benchmark_id || 'Public benchmark',
-          metricName: bench.task === 'classification' ? 'F1 score' : 'R²',
-          hasMetrics: Boolean(
-            bench.status === 'COMPLETED'
-            && typeof bench.metrics?.TRTR?.[bench.task === 'classification' ? 'f1_weighted' : 'r2'] === 'number'
-            && typeof bench.metrics?.TSTR?.[bench.task === 'classification' ? 'f1_weighted' : 'r2'] === 'number',
-          ),
-          trtr: bench.metrics?.TRTR?.[bench.task === 'classification' ? 'f1_weighted' : 'r2'] ?? null,
-          tstr: bench.metrics?.TSTR?.[bench.task === 'classification' ? 'f1_weighted' : 'r2'] ?? null,
-          summary: bench.status === 'COMPLETED'
-            ? `TRTR: ${metricText(bench.metrics?.TRTR?.[bench.task === 'classification' ? 'f1_weighted' : 'r2'])} · TSTR: ${metricText(bench.metrics?.TSTR?.[bench.task === 'classification' ? 'f1_weighted' : 'r2'])}`
-            : (bench.reason || 'Independent benchmark could not be evaluated.'),
-        }
-      : null,
     findings: findings.slice(0, 6),
     isPromptSeed,
   };

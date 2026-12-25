@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { API_BASE } from '../lib/api';
+import { API_BASE, fetchAllDatasets } from '../lib/api';
 import { Card } from '../components/ui/Card';
 import { Button } from '../components/ui/Button';
 import { Spinner } from '../components/ui/Spinner';
@@ -22,6 +22,7 @@ interface JobSummary {
   id: number;
   status: string;       // Backend returns lowercase: completed, failed, running, pending
   current_step: string;
+  created_at?: string;
   release_status?: string;
   eligible_for_release?: boolean;
   policy_configured?: boolean | null;
@@ -63,8 +64,7 @@ const History: React.FC = () => {
       const token = localStorage.getItem('token');
       const headers = { Authorization: `Bearer ${token}` };
 
-      const res = await axios.get(`${API_BASE}/api/datasets/`, { headers });
-      const data: Dataset[] = res.data;
+      const data: Dataset[] = await fetchAllDatasets(headers);
       setDatasets(data);
 
       // Fetch job status for each dataset in parallel
@@ -93,9 +93,7 @@ const History: React.FC = () => {
     setDownloadingId(datasetId);
     try {
       const token = localStorage.getItem('token');
-      const allowInspection = Boolean(job.policy_configured) && !job.eligible_for_release;
-      const query = allowInspection ? '?allow_unapproved=true' : '';
-      const res = await axios.get(`${API_BASE}/api/jobs/${job.id}/download${query}`, {
+      const res = await axios.get(`${API_BASE}/api/jobs/${job.id}/download`, {
         responseType: 'blob',
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -103,8 +101,7 @@ const History: React.FC = () => {
       const link = document.createElement('a');
       link.href = url;
       const dataset = datasets.find(d => d.id === datasetId);
-      const suffix = allowInspection ? '_unapproved_inspection' : '';
-      link.setAttribute('download', `${(dataset?.name || 'dataset').replace(/[^a-z0-9]/gi, '_')}${suffix}.csv`);
+      link.setAttribute('download', `${(dataset?.name || 'dataset').replace(/[^a-z0-9]/gi, '_')}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -266,7 +263,7 @@ const History: React.FC = () => {
                         )}
                       </td>
                       <td style={{ padding: '0.875rem 1rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                        {new Date(d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
+                        {new Date(job?.created_at || d.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}
                       </td>
                       <td style={{ padding: '0.875rem 1rem' }}>
                         <div style={{ display: 'flex', gap: '0.5rem' }}>

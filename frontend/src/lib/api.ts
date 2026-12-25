@@ -24,6 +24,38 @@ const _withProtocol = _raw.startsWith('http://') || _raw.startsWith('https://')
 // Strip trailing slash for consistent endpoint concatenation
 export const API_BASE = _withProtocol.replace(/\/$/, '');
 
+export interface DatasetRecord {
+  id: number;
+  name: string;
+  row_count: number;
+  column_count: number;
+  source_type: string;
+  created_at: string;
+  prompt?: string;
+}
+
+/** Read every page from the authenticated dataset list endpoint. */
+export async function fetchAllDatasets(headers?: Record<string, string>): Promise<DatasetRecord[]> {
+  const pageSize = 100;
+  const datasets: DatasetRecord[] = [];
+  let skip = 0;
+
+  while (true) {
+    const response = await axios.get(`${API_BASE}/api/datasets/`, {
+      params: { skip, limit: pageSize },
+      headers,
+    });
+    if (!Array.isArray(response.data)) {
+      throw new Error('The datasets endpoint returned an invalid response.');
+    }
+
+    const page = response.data as DatasetRecord[];
+    datasets.push(...page);
+    if (page.length < pageSize) return datasets;
+    skip += page.length;
+  }
+}
+
 // Log API base URL in development for debugging
 if (import.meta.env.DEV) {
   console.log('API Base URL:', API_BASE);

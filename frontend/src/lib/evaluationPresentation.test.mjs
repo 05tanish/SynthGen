@@ -110,14 +110,14 @@ test('simplified report maps release states and no-policy sentence accurately', 
     acceptance_decision: { policy_configured: false },
     schema_details: { status: 'COMPLETED', valid: true, issues: [], synthetic_row_count: 500, synthetic_column_count: 8 },
   });
-  assert.equal(noPolicy.release.label, 'Pending / Undetermined');
+  assert.equal(noPolicy.release.label, 'Not assessed');
   assert.equal(
     noPolicy.release.sentence,
-    'No acceptance policy is configured. This dataset is available for inspection but has not been quality-approved.',
+    'The dataset is ready, but it has not been checked against a configured set of quality requirements.',
   );
   assert.equal(noPolicy.overview.syntheticRows, 500);
   assert.equal(noPolicy.overview.columns, 8);
-  assert.equal(noPolicy.overview.evaluationStatusLabel, 'Completed');
+  assert.equal(noPolicy.overview.evaluationStatusLabel, 'Evaluation complete');
 
   const approved = buildSimplifiedReport({
     evaluation_status: 'COMPLETED',
@@ -128,6 +128,12 @@ test('simplified report maps release states and no-policy sentence accurately', 
   assert.equal(approved.release.label, 'Approved');
   assert.equal(simpleStatusColor(approved.release.label), 'var(--success-color)');
 
+  const legacyAcceptedWithoutPolicy = buildSimplifiedReport({
+    evaluation_status: 'COMPLETED',
+    acceptance_status: 'ACCEPTED',
+  });
+  assert.equal(legacyAcceptedWithoutPolicy.release.label, 'Not assessed');
+
   const rejected = buildSimplifiedReport({
     evaluation_status: 'COMPLETED',
     release_status: 'BLOCKED_REJECTED',
@@ -135,7 +141,7 @@ test('simplified report maps release states and no-policy sentence accurately', 
     acceptance_decision: { policy_configured: true, reasons: ['Privacy threshold exceeded.'] },
   });
   assert.equal(rejected.release.label, 'Not approved');
-  assert.equal(rejected.release.sentence, 'Privacy threshold exceeded.');
+  assert.equal(rejected.release.sentence, 'One or more required quality checks did not pass. Review the quality summary.');
   assert.equal(simpleStatusColor(rejected.release.label), 'var(--error-color)');
 
   const pendingPolicy = buildSimplifiedReport({
@@ -144,7 +150,7 @@ test('simplified report maps release states and no-policy sentence accurately', 
     acceptance_status: 'UNDETERMINED',
     acceptance_decision: { policy_configured: true },
   });
-  assert.equal(pendingPolicy.release.label, 'Pending / Undetermined');
+  assert.equal(pendingPolicy.release.label, 'Evaluation incomplete');
   assert.equal(simpleStatusColor(pendingPolicy.release.label), 'var(--warning-color)');
 });
 
@@ -161,9 +167,9 @@ test('simplified report never marks incomplete, empty, or skipped checks as Pass
   assert.ok(res.summaryRows.every((row) => row.status === 'Not evaluated'));
   assert.equal(
     res.mlUtility.summary,
-    'ML Utility not evaluated. Select a target column to measure predictive utility.',
+    'ML usefulness was not evaluated because no reliable prediction target was available.',
   );
-  assert.ok(res.findings.includes('ML Utility was not evaluated because no target column was selected.'));
+  assert.ok(res.findings.includes('ML usefulness was not evaluated because no reliable prediction target was available.'));
 });
 
 test('simplified report surfaces prompt-seed caveats, privacy risks, constraints, and benchmark status cleanly', () => {
@@ -212,14 +218,15 @@ test('simplified report surfaces prompt-seed caveats, privacy risks, constraints
   assert.equal(res.overview.generator, 'GaussianCopula');
   assert.equal(res.summaryRows.find((r) => r.key === 'schema')?.status, 'Passed');
   assert.equal(res.summaryRows.find((r) => r.key === 'relationships')?.status, 'Passed');
-  assert.equal(res.summaryRows.find((r) => r.key === 'privacy')?.status, 'Warning');
-  assert.equal(res.summaryRows.find((r) => r.key === 'ml_utility')?.status, 'Warning');
-  assert.equal(res.summaryRows.find((r) => r.key === 'constraints')?.status, 'Warning');
+  assert.equal(res.summaryRows.find((r) => r.key === 'privacy')?.status, 'Needs attention');
+  assert.equal(res.summaryRows.find((r) => r.key === 'ml_utility')?.status, 'Passed');
+  assert.equal(res.summaryRows.find((r) => r.key === 'constraints')?.status, 'Needs attention');
   assert.match(res.privacy.summary, /3 exact matches/);
   assert.match(res.privacy.limitation, /not formal anonymity or differential privacy/i);
   assert.match(res.mlUtility.note, /Seed-based evaluation/i);
-  assert.equal(res.benchmark?.status, 'Not evaluated');
-  assert.equal(res.benchmark?.name, 'UCI Adult');
+  // Internal benchmark details must never leak to the user-facing report model
+  assert.equal('benchmark' in res, false);
+  assert.equal(res.findings.some((f) => /benchmark|uci|openml/i.test(f)), false);
   assert.equal(new Set(res.findings).size, res.findings.length);
   assert.ok(res.findings.length <= 6);
 });
@@ -237,5 +244,5 @@ test('simplified report handles completed zero ML utility without treating zero 
   assert.equal(res.mlUtility.hasMetrics, true);
   assert.equal(res.mlUtility.trtr, 0.7);
   assert.equal(res.mlUtility.tstr, 0);
-  assert.equal(res.mlUtility.status, 'Warning');
+  assert.equal(res.mlUtility.status, 'Passed');
 });
