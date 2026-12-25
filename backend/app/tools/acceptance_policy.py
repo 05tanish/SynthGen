@@ -104,7 +104,10 @@ def evaluate_acceptance_policy(
     if strict_split_failed and (
         resolved.require_strict_validation
         or resolved.require_strict_validation_for_ml
-        or requested_evaluation_mode == EvaluationMode.STRICT_VALIDATION.value
+        or requested_evaluation_mode in {
+            EvaluationMode.STRICT_VALIDATION.value,
+            EvaluationMode.PROMPT_SEED.value,
+        }
     ):
         reason = strict_split_error or "Strict validation split could not be performed before generator fitting."
         return AcceptanceDecision(
@@ -118,13 +121,13 @@ def evaluate_acceptance_policy(
                     component="provenance_guard",
                     status="FAIL" if resolved.require_strict_validation else "UNDETERMINED",
                     actual_value="split_failed",
-                    threshold=EvaluationMode.STRICT_VALIDATION.value,
+                    threshold=requested_evaluation_mode or EvaluationMode.STRICT_VALIDATION.value,
                     direction="must isolate holdout before fitting",
-                    reason=f"Strict validation failed closed: {reason}",
+                    reason=f"Strict split failed closed: {reason}",
                 )
             ],
-            reasons=[f"Strict validation failed closed: {reason}"],
-            summary=f"Not accepted under '{resolved.profile}' policy: strict validation split failed closed.",
+            reasons=[f"Strict split failed closed: {reason}"],
+            summary=f"Not accepted under '{resolved.profile}' policy: pre-training split failed closed.",
         )
 
     if evaluation_status in {EvaluationStatus.FAILED.value, EvaluationStatus.UNKNOWN.value}:
@@ -334,7 +337,19 @@ def evaluate_acceptance_policy(
     # 5. ML utility checks
     if resolved.require_ml_utility:
         ml_status = ml_utility_details.get("status", "UNKNOWN")
-        if resolved.require_strict_validation_for_ml and (
+        if evaluation_mode == EvaluationMode.PROMPT_SEED.value and resolved.require_strict_validation_for_ml:
+            checks.append(PolicyCheckResult(
+                criterion="independent_real_world_validation",
+                component="ml_utility",
+                status="UNDETERMINED",
+                actual_value=evaluation_mode,
+                threshold=EvaluationMode.STRICT_VALIDATION.value,
+                reason=(
+                    "Prompt-seed evaluation measures consistency with an LLM-generated seed, "
+                    "not independent real-world strict validation; it cannot satisfy real-world ML benchmark acceptance."
+                ),
+            ))
+        elif resolved.require_strict_validation_for_ml and (
             evaluation_mode != EvaluationMode.STRICT_VALIDATION.value or not holdout_isolated
         ):
             checks.append(PolicyCheckResult(
@@ -352,7 +367,10 @@ def evaluate_acceptance_policy(
                 status="UNDETERMINED",
                 actual_value=ml_status,
                 threshold="COMPLETED",
-                reason="ML utility evaluation is required by policy but did not complete.",
+                reason=(
+                    ml_utility_details.get("reason")
+                    or f"ML utility evaluation is required by policy but status is {ml_status}."
+                ),
             ))
         else:
             task = ml_utility_details.get("task")

@@ -227,18 +227,28 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     set strict_split_failed=True, and NEVER silently downgrade to standard_reference.
     """
     evaluation_config = state.get("evaluation_config") or {}
+    prior_origin = (state.get("provenance_metadata") or {}).get("origin")
+    default_mode = (
+        EvaluationMode.PROMPT_SEED.value
+        if prior_origin == "prompt_seed"
+        else EvaluationMode.STANDARD_REFERENCE.value
+    )
     requested_mode = str(
         state.get("requested_evaluation_mode")
         or state.get("evaluation_mode")
         or evaluation_config.get("evaluation_mode")
-        or EvaluationMode.STANDARD_REFERENCE.value
+        or default_mode
     ).strip().lower()
     if requested_mode not in {m.value for m in EvaluationMode}:
-        requested_mode = EvaluationMode.STANDARD_REFERENCE.value
+        requested_mode = default_mode
     state["requested_evaluation_mode"] = requested_mode
     state["evaluation_mode"] = requested_mode
 
-    if requested_mode != EvaluationMode.STRICT_VALIDATION.value:
+    requires_presplit = requested_mode in {
+        EvaluationMode.STRICT_VALIDATION.value,
+        EvaluationMode.PROMPT_SEED.value,
+    }
+    if not requires_presplit:
         state["holdout_isolated"] = False
         state["strict_split_failed"] = False
         state["strict_split_error"] = None
@@ -253,13 +263,13 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
 
     real_data_path = state.get("real_data_path")
     if not real_data_path or not os.path.exists(real_data_path):
-        error_msg = f"Reference file is missing or unreadable for strict validation split: {real_data_path}"
-        logger.error(f"Strict validation split failed closed: {error_msg}")
+        error_msg = f"Reference file is missing or unreadable for pre-training split: {real_data_path}"
+        logger.error(f"{requested_mode} split failed closed: {error_msg}")
         state["holdout_isolated"] = False
         state["strict_split_failed"] = True
         state["strict_split_error"] = error_msg
         state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
-        state["status_message"] = f"Strict validation failed closed: {error_msg}"
+        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
         return state
 
     import pandas as pd
@@ -267,13 +277,13 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     try:
         reference_df = pd.read_csv(real_data_path)
     except Exception as exc:
-        error_msg = f"Failed to read reference dataset for strict validation split: {exc}"
-        logger.error(f"Strict validation split failed closed: {error_msg}")
+        error_msg = f"Failed to read reference dataset for pre-training split: {exc}"
+        logger.error(f"{requested_mode} split failed closed: {error_msg}")
         state["holdout_isolated"] = False
         state["strict_split_failed"] = True
         state["strict_split_error"] = error_msg
         state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
-        state["status_message"] = f"Strict validation failed closed: {error_msg}"
+        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
         return state
 
     test_size = float(evaluation_config.get("test_size", 0.2))
@@ -294,16 +304,16 @@ def prepare_evaluation_split_node(state: GraphState) -> GraphState:
     except Exception as exc:
         error_msg = str(exc)
         logger.error(
-            f"Strict validation split FAILED CLOSED: {error_msg}. "
+            f"{requested_mode} split FAILED CLOSED: {error_msg}. "
             "Refusing to fall back to standard_reference mode."
         )
-        state["evaluation_mode"] = EvaluationMode.STRICT_VALIDATION.value
-        state["requested_evaluation_mode"] = EvaluationMode.STRICT_VALIDATION.value
+        state["evaluation_mode"] = requested_mode
+        state["requested_evaluation_mode"] = requested_mode
         state["holdout_isolated"] = False
         state["strict_split_failed"] = True
         state["strict_split_error"] = error_msg
         state["split_metadata"] = {"split_performed_before_training": False, "error": error_msg}
-        state["status_message"] = f"Strict validation split failed closed: {error_msg}"
+        state["status_message"] = f"{requested_mode} split failed closed: {error_msg}"
         return state
 
     if len(split_result) == 4:
@@ -361,7 +371,10 @@ def prepare_data_node(state: GraphState) -> GraphState:
     intended_task = state.get("intended_task") or eval_cfg.get("intended_task") or "synthetic_generation"
     raw_prep_cfg = state.get("preparation_config") or eval_cfg.get("preparation_config") or {}
     is_strict = bool(
-        state.get("evaluation_mode") == EvaluationMode.STRICT_VALIDATION.value
+        state.get("evaluation_mode") in {
+            EvaluationMode.STRICT_VALIDATION.value,
+            EvaluationMode.PROMPT_SEED.value,
+        }
         and state.get("holdout_isolated")
         and state.get("train_data_path")
         and os.path.exists(state["train_data_path"])
@@ -394,10 +407,17 @@ def prepare_data_node(state: GraphState) -> GraphState:
         prep_mode = "standard_non_destructive"
 
     prepared_df, manifest, _stats = fit_and_apply_preparation(source_df, cfg)
+    is_prompt_seed = state.get("evaluation_mode") == EvaluationMode.PROMPT_SEED.value
     manifest["preparation_mode"] = prep_mode
-    manifest["fit_scope"] = "training_partition_only" if is_strict else "reference_copy"
+    manifest["fit_scope"] = (
+        "seed_training_split_only" if (is_strict and is_prompt_seed)
+        else ("training_partition_only" if is_strict else "reference_copy")
+    )
     manifest["holdout_touched"] = False
-    manifest["source_role"] = "training_partition" if is_strict else "full_reference"
+    manifest["source_role"] = (
+        "seed_training_split" if (is_strict and is_prompt_seed)
+        else ("training_partition" if is_strict else "full_reference")
+    )
 
     tmp = tempfile.NamedTemporaryFile(suffix="_prepared.csv", delete=False)
     prepared_df.to_csv(tmp.name, index=False)
@@ -499,26 +519,26 @@ def generate_data_node(state: GraphState) -> GraphState:
             state["status_message"] = f"Generation blocked: dataset qualification is UNSUITABLE ({reasons})."
             return state
 
-        # Ensure strict validation split runs even if caller invoked this node directly.
+        # Ensure pre-training split runs for strict_validation and prompt_seed even if caller invoked this node directly.
         req_mode = state.get("requested_evaluation_mode") or state.get("evaluation_mode")
         if (
-            req_mode == EvaluationMode.STRICT_VALIDATION.value
+            req_mode in {EvaluationMode.STRICT_VALIDATION.value, EvaluationMode.PROMPT_SEED.value}
             and not state.get("train_data_path")
             and not state.get("strict_split_failed")
         ):
             state = prepare_evaluation_split_node(state)
 
-        # Fail closed if strict_validation was requested but split could NOT isolate holdout.
+        # Fail closed if strict_validation or prompt_seed split could NOT isolate holdout.
         if (
             (state.get("requested_evaluation_mode") or state.get("evaluation_mode"))
-            == EvaluationMode.STRICT_VALIDATION.value
+            in {EvaluationMode.STRICT_VALIDATION.value, EvaluationMode.PROMPT_SEED.value}
             and (state.get("strict_split_failed") or not state.get("holdout_isolated"))
         ):
             reason = state.get("strict_split_error") or "Holdout partition was not isolated before training."
-            logger.error(f"generate_data_node FAILED CLOSED in strict_validation mode: {reason}")
+            logger.error(f"generate_data_node FAILED CLOSED in {req_mode} mode: {reason}")
             state["is_successful"] = False
             state["iteration"] = state.get("max_iterations", 1)
-            state["status_message"] = f"Strict validation failed closed (no silent fallback): {reason}"
+            state["status_message"] = f"{req_mode} failed closed (no silent fallback): {reason}"
             return state
 
         return _generate_data_node_impl(state)
@@ -545,10 +565,14 @@ def _generate_data_node_impl(state: GraphState) -> GraphState:
         attempted.append(sig)
     state["attempted_plan_signatures"] = attempted
 
-    # STRICT ISOLATION: In strict_validation mode, fit ONLY on train partition
+    # STRICT ISOLATION: In strict_validation / prompt_seed mode, fit ONLY on train partition
     # (prepared copy if available, else raw train_data_path). Holdout is NEVER read.
+    is_prompt_seed_mode = state.get("evaluation_mode") == EvaluationMode.PROMPT_SEED.value
     holdout_isolated = bool(
-        state.get("evaluation_mode") == EvaluationMode.STRICT_VALIDATION.value
+        state.get("evaluation_mode") in {
+            EvaluationMode.STRICT_VALIDATION.value,
+            EvaluationMode.PROMPT_SEED.value,
+        }
         and state.get("holdout_isolated")
         and state.get("train_data_path")
         and os.path.exists(state["train_data_path"])
@@ -557,10 +581,10 @@ def _generate_data_node_impl(state: GraphState) -> GraphState:
         prep_train = state.get("prepared_train_data_path")
         if prep_train and os.path.exists(prep_train):
             fit_source_path = prep_train
-            fit_source_role = "prepared_training_partition"
+            fit_source_role = "seed_training_split" if is_prompt_seed_mode else "prepared_training_partition"
         else:
             fit_source_path = state["train_data_path"]
-            fit_source_role = "training_partition"
+            fit_source_role = "seed_training_split" if is_prompt_seed_mode else "training_partition"
     else:
         prep_ref = state.get("prepared_data_path")
         if prep_ref and os.path.exists(prep_ref):
@@ -820,37 +844,50 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
     real_df = pd.read_csv(real_data_path)
     synth_df = pd.read_csv(synth_data_path)
 
-    # Check if strict_validation was requested and preserve it (NEVER silently downgrade!)
+    # Check if strict_validation or prompt_seed was requested and preserve it (NEVER silently downgrade!)
+    prior_origin = prior_provenance.get("origin")
+    default_eval_mode = (
+        EvaluationMode.PROMPT_SEED.value
+        if prior_origin == "prompt_seed"
+        else EvaluationMode.STANDARD_REFERENCE.value
+    )
     requested_mode = str(
         state.get("requested_evaluation_mode")
         or state.get("evaluation_mode")
         or (state.get("evaluation_config") or {}).get("evaluation_mode")
-        or EvaluationMode.STANDARD_REFERENCE.value
+        or default_eval_mode
     ).strip().lower()
+    is_prompt_seed = (requested_mode == EvaluationMode.PROMPT_SEED.value) or (
+        prior_origin == "prompt_seed" and requested_mode != EvaluationMode.STRICT_VALIDATION.value
+    )
+    requires_presplit = requested_mode in {
+        EvaluationMode.STRICT_VALIDATION.value,
+        EvaluationMode.PROMPT_SEED.value,
+    }
     strict_split_failed = bool(state.get("strict_split_failed"))
     strict_split_error = state.get("strict_split_error")
 
     train_data_path = state.get("train_data_path")
     holdout_data_path = state.get("holdout_data_path")
     has_presplit = bool(
-        requested_mode == EvaluationMode.STRICT_VALIDATION.value
+        requires_presplit
         and state.get("holdout_isolated")
         and not strict_split_failed
         and train_data_path and holdout_data_path
         and os.path.exists(train_data_path) and os.path.exists(holdout_data_path)
     )
-    if requested_mode == EvaluationMode.STRICT_VALIDATION.value and not has_presplit:
+    if requires_presplit and not has_presplit:
         strict_split_failed = True
         strict_split_error = strict_split_error or (
-            "Strict validation was requested, but isolated train/holdout partitions are not available."
+            f"{requested_mode} was requested, but isolated train/holdout partitions are not available."
         )
         state["strict_split_failed"] = True
         state["strict_split_error"] = strict_split_error
-        evaluation_mode = EvaluationMode.STRICT_VALIDATION.value
+        evaluation_mode = requested_mode
     elif has_presplit:
-        evaluation_mode = EvaluationMode.STRICT_VALIDATION.value
+        evaluation_mode = requested_mode
     else:
-        evaluation_mode = EvaluationMode.STANDARD_REFERENCE.value
+        evaluation_mode = requested_mode if is_prompt_seed else EvaluationMode.STANDARD_REFERENCE.value
 
     state["requested_evaluation_mode"] = requested_mode
     state["evaluation_mode"] = evaluation_mode
@@ -924,10 +961,15 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
             "status": "FAILED",
             "task": None,
             "target_column": evaluation_config.get("target_column"),
+            "evaluation_mode": evaluation_mode,
+            "reference_source": "llm_generated_seed" if is_prompt_seed else None,
+            "holdout_isolated": False,
+            "reason": f"{evaluation_mode} split failed closed: {strict_split_error}",
             "metrics": {},
+            "metric_differences": {},
             "errors": [{
                 "component": "ml_utility",
-                "message": f"Strict validation failed closed: {strict_split_error}",
+                "message": f"{evaluation_mode} failed closed: {strict_split_error}",
             }],
             "configuration": {
                 "evaluation_mode": evaluation_mode,
@@ -935,13 +977,13 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
                 "holdout_isolated": False,
             },
             "limitations": [
-                "Leakage-free ML utility was NOT computed because the strict pre-training split could not be performed.",
+                "Leakage-free ML utility was NOT computed because the pre-training split could not be performed.",
                 "No silent fallback to standard_reference mode occurred.",
             ],
         }
         component_errors.append({
             "component": "provenance_guard",
-            "message": f"Strict validation failed closed: {strict_split_error}",
+            "message": f"{evaluation_mode} failed closed: {strict_split_error}",
             "exception_type": "StrictValidationError",
         })
         component_timings["ml_utility"] = 0.0
@@ -961,6 +1003,8 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
                 holdout_isolated=has_presplit,
                 match_training_size=bool(evaluation_config.get("match_training_size", False)),
                 enabled=evaluation_config.get("ml_utility_enabled", True),
+                prompt_seed_mode=is_prompt_seed,
+                reference_source="llm_generated_seed" if is_prompt_seed else None,
             ),
         )
     robustness_result = evaluate_component(
@@ -1049,6 +1093,11 @@ def _evaluate_data_node_impl(state: GraphState) -> GraphState:
         )
         if prior_provenance.get(k) is not None
     }
+    if is_prompt_seed and "reference_source" not in preserved_extra:
+        preserved_extra["reference_source"] = "llm_generated_seed"
+        preserved_extra["generator_training_source"] = (
+            "seed_training_split" if has_presplit else "full_seed"
+        )
     provenance = build_provenance_metadata(
         frame=real_df,
         dataset_role=prior_provenance.get("dataset_role", "reference"),

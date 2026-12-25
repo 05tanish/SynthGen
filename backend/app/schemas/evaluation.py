@@ -12,11 +12,13 @@ class EvaluationStatus(str, Enum):
     FAILED = "FAILED"
     INCOMPLETE = "INCOMPLETE"
     SKIPPED = "SKIPPED"
+    NOT_EVALUATED = "NOT_EVALUATED"
 
 
 class EvaluationMode(str, Enum):
     STANDARD_REFERENCE = "standard_reference"
     STRICT_VALIDATION = "strict_validation"
+    PROMPT_SEED = "prompt_seed"
 
 
 class DatasetRole(str, Enum):

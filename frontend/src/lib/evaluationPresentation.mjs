@@ -23,6 +23,7 @@ export function qualityDecisionText(evaluationStatus, accepted, acceptanceStatus
 
 export function evaluationModeLabel(mode) {
   if (mode === 'strict_validation') return 'Strict validation (split before training)';
+  if (mode === 'prompt_seed') return 'Prompt seed (LLM-generated reference, pre-split)';
   if (mode === 'standard_reference') return 'Standard reference comparison';
   return 'Unknown mode';
 }
@@ -99,6 +100,7 @@ export function componentStatusColor(status) {
       return 'var(--error-color)';
     case 'INCOMPLETE':
     case 'UNDETERMINED':
+    case 'NOT_EVALUATED':
     case 'WARNING':
     case 'BLOCKED_UNDETERMINED':
     case 'UNAPPROVED_NO_POLICY':

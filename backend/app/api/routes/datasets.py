@@ -268,8 +268,8 @@ class PromptGenerationRequest(BaseModel):
     @field_validator("evaluation_mode")
     @classmethod
     def validate_evaluation_mode(cls, value):
-        if value is not None and value not in {"standard_reference", "strict_validation"}:
-            raise ValueError("evaluation_mode must be standard_reference or strict_validation")
+        if value is not None and value not in {"prompt_seed", "standard_reference", "strict_validation"}:
+            raise ValueError("evaluation_mode must be prompt_seed, standard_reference, or strict_validation")
         return value
 
     @field_validator("evaluation_target")
@@ -392,6 +392,7 @@ async def generate_from_prompt(
                 enriched_prompt = enriched_prompt[:2000]
             
             logger.info("Creating dataset record in database...")
+            resolved_prompt_mode = request.evaluation_mode or "prompt_seed"
             provenance_meta = build_provenance_metadata(
                 frame=loaded_data.dataframe,
                 dataset_role="reference",
@@ -399,10 +400,11 @@ async def generate_from_prompt(
                 provenance_declaration=request.provenance_declaration or "llm_generated_seed",
                 upload_timestamp=datetime.now(timezone.utc).isoformat(),
                 reference_sha256=compute_bytes_sha256(seed_bytes),
-                evaluation_mode=request.evaluation_mode or "standard_reference",
+                evaluation_mode=resolved_prompt_mode,
                 extra_fields={
                     "dataset_purpose": "prompt_only_generation",
                     "authenticity_status": "llm_generated_reference",
+                    "reference_source": "llm_generated_seed",
                 },
             )
             intelligence_snapshot = await run_in_threadpool(
@@ -424,7 +426,7 @@ async def generate_from_prompt(
                     "evaluation_config": {
                         "target_column": request.evaluation_target,
                         "task_type": request.evaluation_task,
-                        "evaluation_mode": request.evaluation_mode or "standard_reference",
+                        "evaluation_mode": resolved_prompt_mode,
                         "acceptance_policy": request.acceptance_policy,
                     },
                     "provenance": provenance_meta,

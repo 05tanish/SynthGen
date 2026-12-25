@@ -82,8 +82,12 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
   const promptConflicts: string[] = Array.isArray(report.prompt_schema_conflicts) ? report.prompt_schema_conflicts : [];
   const splitMeta = execMeta.split_metadata || {};
   const releaseMeta = releaseStatusMeta(report.release_status, acceptanceDecision.policy_configured);
-  const isPromptSeed = provenance.origin === 'prompt_seed';
+  const isPromptSeed =
+    report.evaluation_mode === 'prompt_seed'
+    || provenance.origin === 'prompt_seed'
+    || ml.reference_source === 'llm_generated_seed';
   const strictSplitFailed = Boolean(report.strict_split_failed);
+  const mlDiffEntries = Object.entries(ml.metric_differences || {}) as Array<[string, JsonRecord]>;
 
   const corrData = buildCorrelationChartData(statistical);
   const mlData = buildMlComparisonChartData(ml);
@@ -559,16 +563,27 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
           <Card>
             <CardContent style={{ padding: '1.25rem' }}>
               <SectionHeading
-                title="ML Utility (TRTR vs TSTR)"
+                title={isPromptSeed ? 'ML Utility — LLM Seed Evaluation' : 'ML Utility (TRTR vs TSTR)'}
                 status={ml.status}
-                subtitle="Task-dependent utility only; cannot establish universal synthetic data quality."
+                subtitle={
+                  isPromptSeed
+                    ? 'Seed TRTR (Train on Seed, Test on Seed) vs Seed TSTR (Train on Synthetic, Test on Seed).'
+                    : 'Task-dependent utility only; cannot establish universal synthetic data quality.'
+                }
               />
+              {isPromptSeed && (
+                <div style={{ marginBottom: '0.75rem', padding: '0.65rem 0.75rem', borderRadius: 'var(--radius-sm)', backgroundColor: 'rgba(245, 158, 11, 0.1)', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '0.76rem', color: 'var(--warning-color)' }}>
+                  {ml.provenance_notice || 'This ML Utility evaluation measures predictive pattern preservation against an LLM-generated seed dataset. It does not establish real-world predictive utility or validate the seed against independently collected data.'}
+                </div>
+              )}
               {ml.status === 'COMPLETED' ? (
                 <>
                   <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 0 }}>
                     Target: <strong>{ml.target_column}</strong> ({ml.task}) • Holdout isolated:{' '}
-                    <strong>{ml.holdout_isolated ? 'Yes (strict)' : 'No (standard reference)'}</strong> • Train sizes:{' '}
-                    <strong>{ml.dataset_sizes?.real_training_rows} ref / {ml.dataset_sizes?.synthetic_training_rows} synth</strong>
+                    <strong>{ml.holdout_isolated ? 'Yes (pre-split)' : 'No'}</strong> • Sizes:{' '}
+                    <strong>{ml.train_size ?? ml.dataset_sizes?.real_training_rows} train / {ml.holdout_size ?? ml.dataset_sizes?.real_test_rows} holdout</strong> •
+                    Synth train: <strong>{ml.dataset_sizes?.synthetic_training_rows}</strong> •
+                    Seed: <strong>{metricText(ml.random_seed ?? ml.configuration?.random_seed)}</strong>
                   </p>
                   {mlData.length > 0 && (
                     <div style={{ width: '100%', height: 220, marginBottom: '0.75rem' }}>
@@ -579,10 +594,36 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
                           <YAxis tick={{ fontSize: 11 }} />
                           <Tooltip />
                           <Legend />
-                          <Bar dataKey="reference" name="TRTR (Reference)" fill="#3b82f6" />
-                          <Bar dataKey="synthetic" name="TSTR (Synthetic)" fill="#10b981" />
+                          <Bar dataKey="reference" name={isPromptSeed ? 'Seed TRTR' : 'TRTR (Reference)'} fill="#3b82f6" />
+                          <Bar dataKey="synthetic" name={isPromptSeed ? 'Seed TSTR' : 'TSTR (Synthetic)'} fill="#10b981" />
                         </BarChart>
                       </ResponsiveContainer>
+                    </div>
+                  )}
+                  {mlDiffEntries.length > 0 && (
+                    <div style={{ overflowX: 'auto', marginBottom: '0.5rem' }}>
+                      <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.76rem' }}>
+                        <thead>
+                          <tr style={{ borderBottom: '1px solid var(--border-subtle)', textAlign: 'left', color: 'var(--text-muted)' }}>
+                            <th style={{ padding: '0.4rem' }}>Metric</th>
+                            <th style={{ padding: '0.4rem' }}>{isPromptSeed ? 'Seed TRTR' : 'TRTR'}</th>
+                            <th style={{ padding: '0.4rem' }}>{isPromptSeed ? 'Seed TSTR' : 'TSTR'}</th>
+                            <th style={{ padding: '0.4rem' }}>Δ (TSTR − TRTR)</th>
+                            <th style={{ padding: '0.4rem' }}>Direction</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {mlDiffEntries.map(([name, diff]) => (
+                            <tr key={name} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
+                              <td style={{ padding: '0.4rem', fontWeight: 500 }}>{name}</td>
+                              <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.trtr)}</td>
+                              <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.tstr)}</td>
+                              <td style={{ padding: '0.4rem', fontFamily: 'monospace' }}>{metricText(diff.delta_tstr_minus_trtr)}</td>
+                              <td style={{ padding: '0.4rem', color: 'var(--text-secondary)' }}>{diff.direction === 'lower_is_better' ? 'Lower is better' : 'Higher is better'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
                   {ml.multi_seed_summary && (
@@ -593,7 +634,8 @@ export default function EvaluationReportView({ report }: EvaluationReportViewPro
                 </>
               ) : (
                 <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: 0 }}>
-                  {ml.errors?.[0]?.message || ml.warnings?.[0] || 'ML utility was not executed for this run.'}
+                  <strong>{ml.status === 'NOT_EVALUATED' ? 'NOT_EVALUATED: ' : ''}</strong>
+                  {ml.reason || ml.errors?.[0]?.message || ml.warnings?.[0] || 'ML utility was not executed for this run.'}
                 </p>
               )}
             </CardContent>

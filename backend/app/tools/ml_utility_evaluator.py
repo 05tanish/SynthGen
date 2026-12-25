@@ -12,15 +12,177 @@ from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 
-def _incomplete(reason: str, **details) -> Dict[str, Any]:
-    return {
-        "status": "INCOMPLETE",
-        "task": None,
-        "target_column": details.pop("target_column", None),
+PROMPT_SEED_DISCLAIMER = (
+    "This ML Utility evaluation measures predictive pattern preservation against an "
+    "LLM-generated seed dataset. It does not establish real-world predictive utility "
+    "or validate the seed against independently collected data."
+)
+
+
+def _incomplete(reason: str, *, status: str = "INCOMPLETE", **details) -> Dict[str, Any]:
+    target_col = details.pop("target_column", None)
+    result = {
+        "status": status,
+        "task": details.pop("task_type", None),
+        "target_column": target_col,
+        "reason": reason,
         "metrics": {},
-        "errors": [{"component": "ml_utility", "message": reason}],
+        "metric_differences": {},
+        "errors": [] if status == "NOT_EVALUATED" else [{"component": "ml_utility", "message": reason}],
+        "warnings": [reason] if status == "NOT_EVALUATED" else [],
         "configuration": details,
         "limitations": ["No utility metric is emitted when task definition or data is unsuitable."],
+    }
+    if details.get("evaluation_mode") == "prompt_seed":
+        result["evaluation_mode"] = "prompt_seed"
+        result["reference_source"] = "llm_generated_seed"
+        result["provenance_notice"] = PROMPT_SEED_DISCLAIMER
+    return result
+
+
+def validate_ml_utility_target(
+    frame,
+    *,
+    target_column: Optional[str] = None,
+    task_type: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Validate whether a target column and task are suitable for ML utility evaluation.
+
+    Never invents or silently guesses a target column. Returns explicit validity,
+    reasons, and warnings (imbalance, missing values, potential target leakage).
+    """
+    import numpy as np
+    import pandas as pd
+
+    if target_column is None or not str(target_column).strip():
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": "No target column was configured; ML utility will not guess an arbitrary target.",
+            "candidate_columns": [str(c) for c in frame.columns],
+            "warnings": [],
+        }
+    target_column = str(target_column).strip()
+    if frame.columns.duplicated().any():
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": "Duplicate column names prevent unambiguous target selection.",
+            "warnings": [],
+        }
+    if target_column not in frame.columns:
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": f"Configured target column '{target_column}' does not exist in the dataset.",
+            "candidate_columns": [str(c) for c in frame.columns],
+            "warnings": [],
+        }
+    if len(frame.columns) < 2:
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": "At least one feature column besides the target is required.",
+            "warnings": [],
+        }
+    if task_type not in {"classification", "regression"}:
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": "Task type must be explicitly set to 'classification' or 'regression'.",
+            "candidate_task_types": ["classification", "regression"],
+            "warnings": [],
+        }
+
+    warnings: List[str] = []
+    target_s = frame[target_column]
+    missing_count = int(target_s.isna().sum())
+    if missing_count > 0:
+        missing_rate = missing_count / max(len(frame), 1)
+        warnings.append(
+            f"Target column '{target_column}' has {missing_count} missing value(s) ({missing_rate:.1%}); "
+            "rows with missing targets are excluded from model training and testing."
+        )
+    non_null = target_s.dropna()
+    if len(non_null) < 5:
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": f"Only {len(non_null)} usable non-null target row(s) available; at least 5 are required.",
+            "warnings": warnings,
+        }
+    if non_null.nunique() < 2:
+        return {
+            "valid": False,
+            "status": "NOT_EVALUATED",
+            "reason": f"Target column '{target_column}' is constant (only {non_null.nunique()} unique value); ML utility cannot be computed.",
+            "warnings": warnings,
+        }
+
+    if task_type == "regression":
+        nums = pd.to_numeric(non_null, errors="coerce")
+        invalid_count = int((nums.isna() | ~np.isfinite(nums.to_numpy(dtype=float, na_value=np.nan))).sum())
+        if invalid_count > 0:
+            return {
+                "valid": False,
+                "status": "NOT_EVALUATED",
+                "reason": f"Regression target '{target_column}' contains {invalid_count} non-numeric or non-finite value(s).",
+                "warnings": warnings,
+            }
+        if float(np.var(nums.to_numpy(dtype=float))) == 0.0:
+            return {
+                "valid": False,
+                "status": "NOT_EVALUATED",
+                "reason": f"Regression target '{target_column}' has zero variance.",
+                "warnings": warnings,
+            }
+    else:
+        counts = non_null.map(_class_token).value_counts()
+        min_count = int(counts.min())
+        max_count = int(counts.max())
+        ratio = float(max_count / min_count) if min_count > 0 else float("inf")
+        if ratio >= 5.0:
+            warnings.append(
+                f"Highly imbalanced classification target (majority:minority ratio {ratio:.1f}:1). "
+                "Accuracy alone can be misleading; inspect weighted F1, precision, recall, and ROC-AUC."
+            )
+        if min_count < 2:
+            warnings.append(
+                f"Rarest class in '{target_column}' has only {min_count} observation(s); "
+                "stratified splitting may not be feasible and evaluation variance will be high."
+            )
+
+    # Lightweight target-leakage heuristic warning
+    for col in frame.columns:
+        if col == target_column:
+            continue
+        pair = frame[[col, target_column]].dropna()
+        if len(pair) < 8:
+            continue
+        if task_type == "regression" and pd.api.types.is_numeric_dtype(pair[col].dtype):
+            x_num = pd.to_numeric(pair[col], errors="coerce")
+            y_num = pd.to_numeric(pair[target_column], errors="coerce")
+            both = x_num.notna() & y_num.notna()
+            if both.sum() >= 8 and x_num[both].std() > 0 and y_num[both].std() > 0:
+                corr = float(x_num[both].corr(y_num[both]))
+                if np.isfinite(corr) and abs(corr) >= 0.98:
+                    warnings.append(
+                        f"Potential target leakage: numeric feature '{col}' has Pearson r={corr:.4f} with '{target_column}'."
+                    )
+        elif pair[col].nunique() > 1 and pair[col].nunique() < len(pair) * 0.9:
+            max_targets = int(pair.groupby(col)[target_column].nunique().max())
+            if max_targets == 1 and pair[target_column].nunique() > 1:
+                warnings.append(
+                    f"Potential target leakage: feature '{col}' deterministically maps to '{target_column}' on observed rows."
+                )
+
+    return {
+        "valid": True,
+        "status": "VALID",
+        "target_column": target_column,
+        "task_type": task_type,
+        "usable_rows": int(len(non_null)),
+        "warnings": warnings,
     }
 
 
@@ -91,6 +253,8 @@ def evaluate_ml_utility(
     holdout_isolated: bool = False,
     match_training_size: bool = False,
     enabled: bool = True,
+    prompt_seed_mode: bool = False,
+    reference_source: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Evaluate TRTR and TSTR on one fixed holdout from reference data.
 
@@ -119,26 +283,42 @@ def evaluate_ml_utility(
     from sklearn.preprocessing import LabelEncoder
     from app.tools.schema_evaluator import evaluate_schema_fidelity
 
+    unavail_status = "NOT_EVALUATED" if prompt_seed_mode else "INCOMPLETE"
+    mode_label = "prompt_seed" if prompt_seed_mode else None
+    ref_source_label = reference_source or ("llm_generated_seed" if prompt_seed_mode else None)
+
+    def _fail_eval(msg: str, **kw):
+        extra = dict(kw)
+        if mode_label:
+            extra["evaluation_mode"] = mode_label
+        return _incomplete(msg, status=unavail_status, **extra)
+
     if not enabled:
-        return {
+        res = {
             "status": "SKIPPED",
             "task": task_type,
             "target_column": target_column,
             "metrics": {},
+            "metric_differences": {},
             "errors": [],
             "warnings": ["ML utility evaluation was explicitly disabled by configuration."],
             "limitations": ["No predictive utility metrics were computed."],
         }
+        if prompt_seed_mode:
+            res["evaluation_mode"] = "prompt_seed"
+            res["reference_source"] = ref_source_label
+            res["provenance_notice"] = PROMPT_SEED_DISCLAIMER
+        return res
 
     if target_column is None:
-        return _incomplete(
+        return _fail_eval(
             "Target column is required; no target was selected automatically.",
             candidate_columns=[str(column) for column in real_data.columns],
             random_seed=random_seed,
             test_size=test_size,
         )
     if task_type not in {"classification", "regression"}:
-        return _incomplete(
+        return _fail_eval(
             "Task type must be explicitly set to 'classification' or 'regression'.",
             target_column=target_column,
             candidate_task_types=["classification", "regression"],
@@ -151,24 +331,50 @@ def evaluate_ml_utility(
     pre_split = real_train_data is not None and real_test_data is not None
     reference_for_schema = real_train_data if pre_split else real_data
 
+    # Validate target variation, usability, imbalance, and leakage signals.
+    # Only gate with NOT_EVALUATED in prompt_seed_mode so existing uploaded-reference
+    # evaluation semantics and contracts remain 100% backward compatible.
+    validation_frame = (
+        pd.concat([real_train_data, real_test_data], ignore_index=True)
+        if pre_split
+        else real_data
+    )
+    target_check = validate_ml_utility_target(
+        validation_frame,
+        target_column=target_column,
+        task_type=task_type,
+    )
+    target_validation_warnings: List[str] = list(target_check.get("warnings") or [])
+    if prompt_seed_mode and not target_check["valid"]:
+        return _fail_eval(
+            target_check["reason"],
+            target_column=target_column,
+            task_type=task_type,
+            random_seed=random_seed,
+            test_size=test_size,
+        )
+
     if target_column not in reference_for_schema.columns or target_column not in synthetic_data.columns:
-        return _incomplete(
+        return _fail_eval(
             "Configured target column must exist in both datasets.",
             target_column=target_column,
+            task_type=task_type,
             random_seed=random_seed,
             test_size=test_size,
         )
     if pre_split and target_column not in real_test_data.columns:
-        return _incomplete(
+        return _fail_eval(
             "Configured target column must exist in the holdout partition.",
             target_column=target_column,
+            task_type=task_type,
             random_seed=random_seed,
             test_size=test_size,
         )
     if reference_for_schema.columns.duplicated().any() or synthetic_data.columns.duplicated().any():
-        return _incomplete(
+        return _fail_eval(
             "Duplicate column labels prevent unambiguous target and feature selection.",
             target_column=target_column,
+            task_type=task_type,
             random_seed=random_seed,
             test_size=test_size,
         )
@@ -182,9 +388,10 @@ def evaluate_ml_utility(
         if column != target_column and column not in synthetic_data.columns
     ]
     if missing_features or not feature_columns:
-        return _incomplete(
+        return _fail_eval(
             "Synthetic data must contain all reference feature columns and at least one feature is required.",
             target_column=target_column,
+            task_type=task_type,
             missing_features=[str(column) for column in missing_features],
             random_seed=random_seed,
             test_size=test_size,
@@ -195,9 +402,10 @@ def evaluate_ml_utility(
         if check.get("type_compatible") is False
     ]
     if incompatible:
-        return _incomplete(
+        return _fail_eval(
             "Configured target/features contain incompatible reference and synthetic type families.",
             target_column=target_column,
+            task_type=task_type,
             incompatible_columns=incompatible,
             random_seed=random_seed,
             test_size=test_size,
@@ -503,7 +711,9 @@ def evaluate_ml_utility(
         }
 
     effective_holdout_isolated = bool(holdout_isolated and pre_split)
-    warnings: List[str] = []
+    warnings: List[str] = list(target_validation_warnings)
+    if prompt_seed_mode:
+        warnings.append(PROMPT_SEED_DISCLAIMER)
     if not effective_holdout_isolated:
         warnings.append(
             "Holdout isolation from generator fitting was NOT established. Treat TSTR as a standard reference "
@@ -519,6 +729,74 @@ def evaluate_ml_utility(
             "size differences can affect model performance independently of data quality."
         )
 
+    # Compute explicit metric differences (direction: TSTR - TRTR) with units.
+    metric_differences: Dict[str, Any] = {}
+    trtr_m = metrics.get("TRTR") or {}
+    tstr_m = metrics.get("TSTR") or {}
+    if task_type == "classification":
+        for key, better_dir, unit in (
+            ("accuracy", "higher_is_better", "proportion"),
+            ("precision_weighted", "higher_is_better", "score [0,1]"),
+            ("recall_weighted", "higher_is_better", "score [0,1]"),
+            ("f1_weighted", "higher_is_better", "score [0,1]"),
+        ):
+            tv, sv = trtr_m.get(key), tstr_m.get(key)
+            if tv is not None and sv is not None and np.isfinite(tv) and np.isfinite(sv):
+                metric_differences[key] = {
+                    "trtr": float(tv),
+                    "tstr": float(sv),
+                    "delta_tstr_minus_trtr": float(sv - tv),
+                    "direction": better_dir,
+                    "unit": unit,
+                }
+        roc_t = ((metrics.get("roc_auc") or {}).get("TRTR") or {}).get("value")
+        roc_s = ((metrics.get("roc_auc") or {}).get("TSTR") or {}).get("value")
+        if roc_t is not None and roc_s is not None and np.isfinite(roc_t) and np.isfinite(roc_s):
+            metric_differences["roc_auc"] = {
+                "trtr": float(roc_t),
+                "tstr": float(roc_s),
+                "delta_tstr_minus_trtr": float(roc_s - roc_t),
+                "direction": "higher_is_better",
+                "unit": "AUC [0,1]",
+            }
+    else:
+        for key, better_dir, unit in (
+            ("mae", "lower_is_better", "target_units"),
+            ("rmse", "lower_is_better", "target_units"),
+            ("r2", "higher_is_better", "R²"),
+        ):
+            tv, sv = trtr_m.get(key), tstr_m.get(key)
+            if tv is not None and sv is not None and np.isfinite(tv) and np.isfinite(sv):
+                metric_differences[key] = {
+                    "trtr": float(tv),
+                    "tstr": float(sv),
+                    "delta_tstr_minus_trtr": float(sv - tv),
+                    "direction": better_dir,
+                    "unit": unit,
+                }
+
+    resolved_mode = (
+        "prompt_seed" if prompt_seed_mode
+        else ("strict_validation" if effective_holdout_isolated else "standard_reference")
+    )
+    resolved_ref_source = reference_source or (
+        "llm_generated_seed" if prompt_seed_mode else "reference_dataset"
+    )
+    resolved_gen_source = (
+        "seed_training_split" if (prompt_seed_mode and effective_holdout_isolated)
+        else ("full_seed" if prompt_seed_mode else ("training_partition" if effective_holdout_isolated else "unknown"))
+    )
+    limitations = [
+        "TSTR measures utility only for this selected target, model family, split, and dataset; it is not a universal synthetic data score or privacy guarantee.",
+        "Random forests are a baseline model family and may not generalize to other downstream learners.",
+        "TRTR is a reference baseline on the same holdout, not a theoretical upper bound.",
+        "ROC-AUC is computed when the holdout contains at least two classes and the fitted model covers all real training classes; PR-AUC is computed for binary classification under the same conditions.",
+        "Synthetic training rows whose target class is absent from the real training partition are excluded and counted.",
+        "Accuracy alone must not be used as proof of synthetic data quality, especially for imbalanced targets.",
+    ]
+    if prompt_seed_mode:
+        limitations.insert(0, PROMPT_SEED_DISCLAIMER)
+
     return {
         "status": "COMPLETED",
         "task": task_type,
@@ -528,9 +806,16 @@ def evaluate_ml_utility(
             str(column) for column in synthetic_data.columns if column not in reference_for_schema.columns
         ],
         "metrics": metrics,
+        "metric_differences": metric_differences,
         "multi_seed_summary": multi_seed_summary,
         "holdout_isolated": effective_holdout_isolated,
-        "evaluation_mode": "strict_validation" if effective_holdout_isolated else "standard_reference",
+        "evaluation_mode": resolved_mode,
+        "reference_source": resolved_ref_source,
+        "generator_training_source": resolved_gen_source,
+        "provenance_notice": PROMPT_SEED_DISCLAIMER if prompt_seed_mode else None,
+        "train_size": int(len(train_frame)),
+        "holdout_size": int(len(test_frame)),
+        "random_seed": int(seeds_to_run[0]),
         "dataset_sizes": {
             "real_rows": int(len(train_frame) + len(test_frame)),
             "real_training_rows": int(len(train_frame)),
@@ -561,11 +846,5 @@ def evaluate_ml_utility(
                 "fit_policy": "TRTR preprocessing fits only on real training rows; TSTR preprocessing fits only on synthetic training rows",
             },
         },
-        "limitations": [
-            "TSTR measures utility only for this selected target, model family, split, and dataset; it is not a universal synthetic data score or privacy guarantee.",
-            "Random forests are a baseline model family and may not generalize to other downstream learners.",
-            "TRTR is a reference baseline on the same holdout, not a theoretical upper bound.",
-            "ROC-AUC is computed when the holdout contains at least two classes and the fitted model covers all real training classes; PR-AUC is computed for binary classification under the same conditions.",
-            "Synthetic training rows whose target class is absent from the real training partition are excluded and counted.",
-        ],
+        "limitations": limitations,
     }
